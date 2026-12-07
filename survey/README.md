@@ -5,8 +5,10 @@ elevation, coded points (single shots or averaged) with attributes, offset shots
 field-to-finish codes, stakeout, a field book, sketching on the plot, and exports for CAD/GIS. It runs in Safari and installs to the Home Screen.
 It needs no App Store install and works without signal once installed.
 
-Open it at **https://offearon-ai.github.io/ema-scanner/survey/** (after it is published to GitHub Pages),
-then in Safari tap **Share › Add to Home Screen**.
+Open it at **https://offearon-ai.github.io/ema-scanner/survey/**, then in Safari tap **Share › Add to Home Screen**.
+
+There is also a native iPhone app built from the same code, which keeps GPS running with the screen locked.
+See [`../survey-ios/README.md`](../survey-ios/README.md) to build it with Xcode on a Mac.
 
 ## What it does
 
@@ -31,6 +33,12 @@ then in Safari tap **Share › Add to Home Screen**.
 - **Plot**: pan and pinch-zoom; points coloured by code with names and elevations; your position
   with its accuracy circle; GPS track; grid, scale bar and north arrow; satellite or street
   background (one tap on *Map*; it needs mobile data or Wi-Fi); contour preview from a TIN of the point elevations.
+- **Pick points from the map**: choose *Pick*, then tap the satellite map or plot where a point goes; tap again
+  to move the pin, and zoom in for precision. *Save point* stores it with the current code and next point
+  name; *Go there* stakes out to it without saving. Inside your surveyed area the elevation is read from the
+  surface of your shots; elsewhere you can type one. Picked points draw as hollow diamonds and are marked
+  `map` in the point list, exports and field book, so they are never mistaken for measured points. They are
+  left out of the contours, and imagery is often 1–5 m off, so check on site before relying on them.
 - **Sketch**: draw with a finger and place notes. Drawings are stored in ground coordinates.
 - **Measure**: distance, azimuth, quadrant bearing, ΔZ, slope between points or places.
   Closed shapes show area and perimeter, with a bearings-and-distances table.
