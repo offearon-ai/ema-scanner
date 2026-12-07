@@ -1,5 +1,5 @@
 // Keeps the survey app usable with no signal: the app shell is served from the cache first and refreshed in the background.
-const CACHE = "survey-gps-v2";
+const CACHE = "survey-gps-v3";
 const SHELL = ["./", "index.html", "manifest.webmanifest", "icon.svg", "icon-192.png", "icon-512.png"];
 self.addEventListener("install", (e) => { e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting())); });
 self.addEventListener("activate", (e) => {

@@ -29,8 +29,8 @@ then in Safari tap **Share › Add to Home Screen**.
   decimal degrees, DMS (`123 30 15`, `123-30-15`) or quadrant bearings (`N 45 30 E`). You can also take
   the direction from the compass or aim at a point. The station and offset are stored with the point.
 - **Plot**: pan and pinch-zoom; points coloured by code with names and elevations; your position
-  with its accuracy circle; GPS track; grid, scale bar and north arrow; optional satellite or street
-  background; contour preview from a TIN of the point elevations.
+  with its accuracy circle; GPS track; grid, scale bar and north arrow; satellite or street
+  background (one tap on *Map*; it needs mobile data or Wi-Fi); contour preview from a TIN of the point elevations.
 - **Sketch**: draw with a finger and place notes. Drawings are stored in ground coordinates.
 - **Measure**: distance, azimuth, quadrant bearing, ΔZ, slope between points or places.
   Closed shapes show area and perimeter, with a bearings-and-distances table.

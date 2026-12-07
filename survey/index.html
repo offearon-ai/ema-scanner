@@ -85,7 +85,7 @@ main { flex: 1 1 auto; min-height: 0; position: relative; }
 .ftools { right: 8px; align-items: flex-end; }
 .tools button, .ftools button { min-width: 44px; height: 38px; border-radius: 11px; border: 1px solid var(--line); background: var(--surface); font-weight: 750; font-size: 12.5px; padding: 0 10px; box-shadow: 0 1px 4px rgba(0,0,0,.16); }
 .tools button[aria-pressed="true"] { background: var(--accent); color: #fff; border-color: var(--accent); }
-.ftools button.on { color: #fff; background: var(--accent); border-color: var(--accent); }
+.ftools button.on, .ftools button[aria-pressed="true"] { color: #fff; background: var(--accent); border-color: var(--accent); }
 .ftools svg { width: 20px; height: 20px; display: block; margin: auto; }
 .toolhint { position: absolute; top: 9px; left: 50%; transform: translateX(-50%); max-width: calc(100% - 200px); background: var(--fg); color: var(--bg); font-size: 12.5px; font-weight: 650; padding: 6px 11px; border-radius: 10px; text-align: center; pointer-events: none; opacity: .92; }
 .attrib { position: absolute; right: 4px; bottom: 2px; font-size: 9.5px; color: var(--gridtx); background: var(--halo); padding: 0 4px; border-radius: 3px; pointer-events: none; }
@@ -258,6 +258,7 @@ table.crs td.r, table.crs th.r { text-align: right; }
       <div class="ftools">
         <button id="followBtn" title="Follow my position" aria-label="Follow my position"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="4"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/></svg></button>
         <button id="fitBtn" title="Show everything" aria-label="Show everything"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
+        <button id="mapBtn" title="Satellite map on/off" aria-label="Satellite map on or off" aria-pressed="false">Map</button>
         <button id="layersBtn">Layers</button>
       </div>
       <div class="toolhint" id="toolHint" hidden></div>
@@ -451,7 +452,7 @@ table.crs td.r, table.crs th.r { text-align: right; }
             <li>Codes can carry <b>attributes</b> (tree species and size, pole number, manhole depth…). They're asked after each shot, remembered for the next shot of that code, and exported. Change them under <b>Point codes</b>.</li>
             <li>Tap a point and <b>Stake</b> to walk to it: distance, "North 1.20 · West 0.35" (Forward/Right with the compass on) and cut/fill to its elevation. ◀ ▶ step through imported design points. <b>Store staked</b> records where the stake went and the difference. Tap a line and <b>Stake line</b> for station and offset, or to go to a station.</li>
             <li>The <b>field-to-finish</b> CSV adds Civil 3D or Carlson linework codes (B/E/CLS or ST/END/CLO) so the office software draws your lines. The <b>field book</b> (Points › Field book) logs every shot, edit and calibration with the raw GPS values.</li>
-            <li><b>Layers</b> turns on a satellite or street background (needs signal), labels and contours.</li>
+            <li><b>Map</b> turns the satellite background on or off in one tap (it starts GPS if needed and needs mobile data or Wi-Fi). <b>Layers</b> switches to a street map and sets labels and contours.</li>
           </ul>
           <p><b>Accuracy.</b> The iPhone's own GPS is typically within 3–5 m horizontally under open sky and less near buildings and trees. Its elevation is often 5–10 m off and drifts with the weather, so treat contours as a preview. Calibrating on a benchmark removes the constant offset, and averaging reduces the scatter. For engineering-grade topography (centimetres), pair the iPhone with an external GNSS/RTK receiver that feeds iPhone Location Services (EOS Arrow, Bad Elf and similar). This app then uses its positions automatically.</p>
           <p><b>Location permission.</b> If GPS won't start: iPhone Settings › Privacy &amp; Security › Location Services › Safari Websites → <b>While Using the App</b> and <b>Precise Location</b> on. Positions stop when the screen locks. The app keeps the screen on while GPS runs; if your iPhone still dims, set Settings › Display &amp; Brightness › Auto-Lock to Never while surveying.</p>
@@ -1257,7 +1258,8 @@ function draw(force) {
   if (!W || !H || (activeView !== "vSurvey" && force !== true)) return;
   ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
   ctx.fillStyle = T.plot; ctx.fillRect(0, 0, W, H);
-  if (S.map !== "off" && P.zone) drawTiles();
+  mapMsg = "";
+  if (S.map !== "off") { if (P.zone) drawTiles(); else mapMsg = "Start GPS to show the map around you"; }
   drawGrid();
   if (S.contours) drawContours();
   drawLines();
@@ -1267,7 +1269,14 @@ function draw(force) {
   drawOverlays();
   drawLive();
   drawScale();
+  if (mapMsg) { // why the background map isn't showing
+    ctx.font = "700 13px " + getComputedStyle(document.body).fontFamily; ctx.textAlign = "center";
+    const w = ctx.measureText(mapMsg).width + 24, x = W / 2, y = H / 2;
+    ctx.fillStyle = T.halo; ctx.beginPath(); ctx.roundRect ? ctx.roundRect(x - w / 2, y - 17, w, 30, 10) : ctx.rect(x - w / 2, y - 17, w, 30); ctx.fill();
+    ctx.fillStyle = T.fg; ctx.fillText(mapMsg, x, y + 3); ctx.textAlign = "left";
+  }
 }
+let mapMsg = "";
 function drawGrid() {
   const step = niceStep(110 / view.s), de = P.cal.de, dn = P.cal.dn;
   const E0 = wx(0) + de, E1 = wx(W) + de, N0 = wy(H) + dn, N1 = wy(0) + dn;
@@ -1310,15 +1319,18 @@ function drawTiles() {
   const corners = [[0, 0], [W, 0], [0, H], [W, H]].map(([x, y]) => fromUTM(wx(x), wy(y), P.zone, P.south));
   const xs = corners.map((g) => tx(g.lon)), ys = corners.map((g) => ty(g.lat));
   const x0 = Math.floor(Math.min(...xs)), x1 = Math.floor(Math.max(...xs)), y0 = Math.max(0, Math.floor(Math.min(...ys))), y1 = Math.min(nT - 1, Math.floor(Math.max(...ys)));
-  if ((x1 - x0 + 1) * (y1 - y0 + 1) > 90) return;
+  if ((x1 - x0 + 1) * (y1 - y0 + 1) > 90) { mapMsg = "Zoom in to see the map"; return; }
+  let want = 0, bad = 0;
   const corner = (X, Y) => { const lon = X / nT * 360 - 180, lat = Math.atan(Math.sinh(Math.PI * (1 - 2 * Y / nT))) * R2D; const u = toUTM(lat, lon, P.zone, P.south); return [sx(u.e), sy(u.n)]; };
   for (let Y = y0; Y <= y1; Y++) for (let X = x0; X <= x1; X++) {
-    const img = getTile(M.url(z, ((X % nT) + nT) % nT, Y)); if (!img) continue;
+    const url = M.url(z, ((X % nT) + nT) % nT, Y), img = getTile(url); want++;
+    if (!img) { const t = tiles.get(url); if (t && t.failed) bad++; continue; }
     const [ax, ay] = corner(X, Y), [bx, by] = corner(X + 1, Y), [cx, cy] = corner(X, Y + 1);
     ctx.setTransform(DPR * (bx - ax) / 256, DPR * (by - ay) / 256, DPR * (cx - ax) / 256, DPR * (cy - ay) / 256, DPR * ax, DPR * ay);
     ctx.drawImage(img, 0, 0, 256.6, 256.6);
   }
   ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  if (want && bad === want) mapMsg = "Map not loading: it needs mobile data or Wi-Fi";
 }
 function drawContours() {
   const cc = getContours(); if (!cc.segs.length) return;
@@ -2488,7 +2500,7 @@ function bindSettings(root) {
       if (k === "decl" && Math.abs(v) > 60) { el.value = String(S[k]); toast("Declination should be between −60° and +60°"); return; }
       S[k] = v; saveSettings();
       $$(`[data-set="${k}"]`).forEach((o) => { if (o !== el) { if (ty === "bool") o.checked = !!v; else o.value = String(v); } });
-      if (k === "map") updateAttrib();
+      if (k === "map") { if (v !== "off") { S.lastMap = v; saveSettings(); } updateAttrib(); }
       if (k === "awake") { if (v) wakeOn(); else wakeOff(); }
       if (k === "contours" && v && !P.points.some((p) => isNum(p.uz))) toast("Contours need points with elevations");
       if (k === "autoDist") renderLineBox();
@@ -2497,7 +2509,7 @@ function bindSettings(root) {
     });
   });
 }
-function updateAttrib() { const m = MAPS[S.map], el = $("#attrib"); el.hidden = !m; el.textContent = m ? m.attr : ""; requestDraw(); }
+function updateAttrib() { const m = MAPS[S.map], el = $("#attrib"); el.hidden = !m; el.textContent = m ? m.attr : ""; $("#mapBtn").setAttribute("aria-pressed", !!m); requestDraw(); }
 
 /* ================= wiring ================= */
 $("#gpsBtn").addEventListener("click", () => (G.watch == null ? gpsStart() : gpsStop()));
@@ -2539,6 +2551,14 @@ $("#codeChips").addEventListener("click", (e) => {
 $("#tools").addEventListener("click", (e) => { const b = e.target.closest("[data-tool]"); if (b) setTool(b.dataset.tool === tool && tool !== "pan" ? "pan" : b.dataset.tool); });
 $("#followBtn").addEventListener("click", () => { if (!G.fix || G.watch == null) { toast("Start GPS first"); return; } setFollow(!follow); });
 $("#fitBtn").addEventListener("click", () => { setFollow(false); if (!fitAll()) toast("Nothing to show yet"); });
+$("#mapBtn").addEventListener("click", () => {
+  S.map = S.map === "off" ? (MAPS[S.lastMap] ? S.lastMap : "sat") : "off";
+  if (S.map !== "off") S.lastMap = S.map;
+  saveSettings(); $$('[data-set="map"]').forEach((o) => { o.value = S.map; }); updateAttrib();
+  if (S.map === "off") return;
+  if (G.watch == null && !P.points.length) { gpsStart(); setFollow(true); } // nothing to show yet: centre the map on you
+  toast(navigator.onLine === false ? "Map on, but it needs mobile data or Wi-Fi" : !P.zone ? "Map on. Finding your position…" : `${S.map === "sat" ? "Satellite" : "Street"} map on`);
+});
 $("#layersBtn").addEventListener("click", () => { $("#layersDlg").returnValue = ""; $("#layersDlg").showModal(); });
 $("#layersDlg").addEventListener("close", () => {
   const v = $("#layersDlg").returnValue;
