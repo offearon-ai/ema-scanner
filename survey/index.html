@@ -251,6 +251,7 @@ table.crs td.r, table.crs th.r { text-align: right; }
       <canvas id="plot" aria-label="Survey plot"></canvas>
       <div class="tools" id="tools">
         <button data-tool="pan" aria-pressed="true">Select</button>
+        <button data-tool="pick" aria-pressed="false" title="Tap the map to drop a point">Pick</button>
         <button data-tool="sketch" aria-pressed="false">Sketch</button>
         <button data-tool="connect" aria-pressed="false">Connect</button>
         <button data-tool="measure" aria-pressed="false">Measure</button>
@@ -776,6 +777,7 @@ function shotLog(p) {
   const o = { p: p.name, c: p.code, g: g3(p) };
   if (p.desc) o.d = p.desc;
   if (p.src === "gps") Object.assign(o, { lat: p.occ ? p.occ.lat : p.lat, lon: p.occ ? p.occ.lon : p.lon, alt: p.alt, hi: p.hi, h: p.hAcc, v: p.vAcc, n: p.nfix });
+  if (p.src === "map") Object.assign(o, { lat: p.lat, lon: p.lon, pk: p.pick && { ...p.pick } });
   if (p.off) o.off = p.off;
   if (p.stake) { const s = p.stake; o.stk = { of: s.of, dN: r3(p.un - s.n), dE: r3(p.ue - s.e), dZ: isNum(s.z) && isNum(p.uz) ? r3(p.uz - s.z) : null }; }
   if (p.attrs) o.a = p.attrs;
@@ -793,6 +795,7 @@ function logText(e) {
     case "shot": L.push(`SHOT ${pt}`, `  lat ${n3(e.lat, 9)}  lon ${n3(e.lon, 9)}  alt ${n3(e.alt)}  HI ${n3(e.hi)}`, `  ±H ${n3(e.h, 1)} m  ±V ${n3(e.v, 1)} m  ${e.n} fix${e.n === 1 ? "" : "es"}`, `  ${g(e.g)}`); break;
     case "offset": L.push(`OFFSET ${pt}`, `  ${g(e.g)}`); break;
     case "manual": L.push(`TYPED ${pt}`, `  ${g(e.g)}`); break;
+    case "map": L.push(`MAP PICK ${pt}`, ...(isNum(e.lat) ? [`  lat ${n3(e.lat, 9)}  lon ${n3(e.lon, 9)}`] : []), ...(e.pk ? [`  ${pickTxt(e.pk)}`] : []), `  ${g(e.g)}`); break;
     case "import": L.push(`IMPORT ${e.n} point${e.n === 1 ? "" : "s"}`); break;
     case "edit": L.push(`EDIT ${e.p}`, ...(e.ch || []).map(([k, a, b]) => `  ${k}: ${a === "" || a == null ? "—" : a} → ${b === "" || b == null ? "—" : b}`)); break;
     case "del": L.push(`DELETE ${pt}`, `  ${g(e.g)}`); break;
@@ -1177,7 +1180,7 @@ function pointAtStation(ln, sta, off) {
 }
 function stakeList() {
   const imp = P.points.filter((p) => p.src === "import");
-  return imp.length ? imp : P.points.filter((p) => p.code !== "STK" && !p.stake);
+  return imp.length ? P.points.filter((p) => p.src === "import" || p.src === "map") : P.points.filter((p) => p.code !== "STK" && !p.stake);
 }
 function stakeTarget(c) {
   if (!c) return null;
@@ -1195,7 +1198,7 @@ function storeStaked() {
   if (A) { toast("Already recording a point"); return; }
   let stake;
   if (card.type === "sline") { const ln = lineById(card.id); if (!ln) return; stake = { of: `${ln.code} line`, line: ln.id }; }
-  else { const t = stakeTarget(card); if (!t) return; stake = { of: t.label, e: t.e, n: t.n, z: isNum(t.z) ? t.z : null }; if (card.tgt) Object.assign(stake, { sta: card.sta, off: card.off }); }
+  else { const t = stakeTarget(card); if (!t) return; stake = { of: t.label, e: t.e, n: t.n, z: isNum(t.z) ? t.z : null }; if (card.line != null) Object.assign(stake, { sta: card.sta, off: card.off }); }
   startRecord({ code: "STK", desc: `Staked ${stake.of}`.slice(0, 80), stake });
 }
 function goText(de, dn, h) {
@@ -1262,7 +1265,7 @@ let W = 0, H = 0, DPR = 1, needFit = false;
 const view = { e: 500000, n: 0, s: 5 };
 const MIN_S = 0.0005, MAX_S = 800;
 let follow = false, tool = "pan", skMode = "pen", sel = null, card = null;
-let conn = [], connClosed = false, meas = { a: null, b: null }, skHist = [];
+let conn = [], connClosed = false, meas = { a: null, b: null }, skHist = [], pick = null;
 const T = {};
 const MONO = getComputedStyle(document.documentElement).getPropertyValue("--mono");
 function readTheme() { const cs = getComputedStyle(document.documentElement); for (const k of ["plot", "grid", "gridtx", "halo", "contour", "accent", "fg", "muted", "bad", "good"]) T[k] = cs.getPropertyValue("--" + k).trim(); }
@@ -1430,6 +1433,7 @@ function drawTrail() {
   for (let i = 1; i < tr.length; i++) ctx.lineTo(sx(tr[i].e), sy(tr[i].n));
   ctx.strokeStyle = "rgba(30,136,229,.45)"; ctx.lineWidth = 2; ctx.setLineDash([2, 4]); ctx.stroke(); ctx.setLineDash([]);
 }
+function dia(x, y, r) { ctx.beginPath(); ctx.moveTo(x, y - r); ctx.lineTo(x + r, y); ctx.lineTo(x, y + r); ctx.lineTo(x - r, y); ctx.closePath(); }
 function tri(x, y, r) { ctx.beginPath(); ctx.moveTo(x, y - r); ctx.lineTo(x + r * 0.9, y + r * 0.6); ctx.lineTo(x - r * 0.9, y + r * 0.6); ctx.closePath(); }
 function drawPoints() {
   const vis = [];
@@ -1437,6 +1441,7 @@ function drawPoints() {
   for (const [p, x, y] of vis) {
     const col = codeColor(p.code);
     if (p.src === "import") { tri(x, y, 7); ctx.fillStyle = T.halo; ctx.fill(); ctx.strokeStyle = col; ctx.lineWidth = 2.2; ctx.stroke(); continue; }
+    if (p.src === "map") { dia(x, y, 6.5); ctx.fillStyle = T.halo; ctx.fill(); ctx.strokeStyle = col; ctx.lineWidth = 2.2; ctx.stroke(); continue; }
     if (isCtrl(p.code)) tri(x, y, 7.5); else { ctx.beginPath(); ctx.arc(x, y, 4.6, 0, 7); }
     ctx.fillStyle = col; ctx.fill(); ctx.strokeStyle = "#fff"; ctx.lineWidth = 1.8; ctx.stroke();
   }
@@ -1489,6 +1494,12 @@ function drawOverlays() {
     ctx.fillStyle = T.accent;
     for (const m of [a, b]) if (m) { ctx.beginPath(); ctx.arc(sx(m.e), sy(m.n), 5, 0, 7); ctx.fill(); }
     if (b) { ctx.setLineDash([7, 5]); ctx.beginPath(); ctx.moveTo(sx(a.e), sy(a.n)); ctx.lineTo(sx(b.e), sy(b.n)); ctx.strokeStyle = T.accent; ctx.lineWidth = 2.5; ctx.stroke(); ctx.setLineDash([]); }
+  }
+  if (pick && tool === "pick") { // crosshair with an open centre so the spot itself stays visible
+    const x = sx(pick.e), y = sy(pick.n);
+    const cross = () => { ctx.beginPath(); for (const [ux, uy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { ctx.moveTo(x + ux * 4, y + uy * 4); ctx.lineTo(x + ux * 17, y + uy * 17); } ctx.moveTo(x + 10, y); ctx.arc(x, y, 10, 0, 7); };
+    cross(); ctx.strokeStyle = T.halo; ctx.lineWidth = 5; ctx.stroke();
+    cross(); ctx.strokeStyle = T.bad; ctx.lineWidth = 2; ctx.stroke();
   }
   if (card && (card.type === "stake" || card.type === "sline")) {
     const f = G.watch != null ? G.fix : null, lnId = card.type === "sline" ? card.id : card.line, ln = lnId != null ? lineById(lnId) : null;
@@ -1660,6 +1671,15 @@ function onTap(x, y) {
     if (conn[conn.length - 1] !== p.id) { conn.push(p.id); renderConnect(); requestDraw(); }
     return;
   }
+  if (tool === "pick") {
+    const e = wx(x), n = wy(y);
+    pick = { e, n, z: surfaceZ(e, n), r: 1 / view.s };
+    sel = null; showCard({ type: "pick" }); updateToolHint();
+    const top = $("#card").getBoundingClientRect().top - cv.getBoundingClientRect().top; // slide the map up if the card would cover the pin
+    if (y > top - 36 && top > 120) { setFollow(false); view.n -= (y - top * 0.55) / view.s; saveView(); }
+    requestDraw();
+    return;
+  }
   if (tool === "measure") {
     const p = hitPoint(x, y, 24);
     const m = p ? { e: p.ue, n: p.un, z: p.uz, label: p.name } : { e: wx(x), n: wy(y), z: null, label: "place" };
@@ -1679,6 +1699,7 @@ function onTap(x, y) {
 function setTool(t) {
   if (t !== "connect") { conn = []; connClosed = false; }
   if (t !== "measure") { meas = { a: null, b: null }; if (card && card.type === "measure") hideCard(); }
+  if (t !== "pick") { pick = null; if (card && card.type === "pick") hideCard(); }
   tool = t;
   $$("#tools button").forEach((b) => b.setAttribute("aria-pressed", b.dataset.tool === t));
   $("#recPanel").hidden = t === "sketch" || t === "connect";
@@ -1693,6 +1714,7 @@ function updateToolHint() {
   if (tool === "sketch") h = skMode === "pen" ? "Draw with one finger · move with two" : skMode === "text" ? "Tap where the note goes" : "Tap a drawing or note to erase it";
   else if (tool === "measure") h = meas.a && !meas.b ? "Now tap the second point or place" : "Tap a point or any place";
   else if (tool === "connect") h = "Tap points in order";
+  else if (tool === "pick") h = pick ? "Tap again to move the pin" : "Tap where the point goes";
   const el = $("#toolHint"); el.textContent = h; el.hidden = !h;
 }
 const SWATCHES = ["ink", "#d62828", "#1c7ed6", "#2f9e44", "#f08c00", "#9c36b5"];
@@ -1714,7 +1736,8 @@ function renderConnect() {
 /* ================= card (bottom of the plot) ================= */
 function showCard(c) { card = c; renderCard(); }
 function hideCard() {
-  const wasSel = sel; card = null; sel = null; $("#card").hidden = true;
+  const wasSel = sel; if (card && card.type === "pick") { pick = null; updateToolHint(); requestDraw(); }
+  card = null; sel = null; $("#card").hidden = true;
   if (wasSel) requestDraw();
 }
 function renderCard() {
@@ -1724,10 +1747,18 @@ function renderCard() {
   const x = `<button class="x" data-act="close" aria-label="Close">×</button>`;
   if (card.type === "point") {
     const p = pById(card.id); if (!p) { hideCard(); return; }
-    const srcTxt = p.src === "gps" ? `<span>±H <b>${fx(p.hAcc, 1)}</b>${p.nfix > 1 ? ` · ${p.nfix} fixes` : ""}</span>` : `<span>${{ import: "imported", offset: "offset from a point" }[p.src] || "typed in"}</span>`;
+    const srcTxt = p.src === "gps" ? `<span>±H <b>${fx(p.hAcc, 1)}</b>${p.nfix > 1 ? ` · ${p.nfix} fixes` : ""}</span>` : `<span>${{ import: "imported", offset: "offset from a point", map: "picked on map" }[p.src] || "typed in"}</span>`;
     h = `<div class="ch"><b>${esc(p.name)}</b><span class="code" style="--c:${codeColor(p.code)}">${esc(p.code)}</span><span class="ds">${esc(p.desc || "")}</span>${x}</div>
       <div class="cg"><span>N <b>${fx(gN(p))}</b></span><span>E <b>${fx(gE(p))}</b></span><span>Z <b>${fx(gZ(p))}</b></span>${srcTxt}</div>${ptExtras(p)}
       <div class="cb"><button class="btn sm primary" data-act="stake">Stake</button><button class="btn sm" data-act="edit">Edit</button><button class="btn sm" data-act="from">Measure from here</button></div>`;
+  } else if (card.type === "pick") {
+    if (!pick) { hideCard(); return; }
+    const ll = P.zone ? fromUTM(pick.e, pick.n, P.zone, P.south) : null, f = G.watch != null ? G.fix : null;
+    const note = [isNum(pick.z) ? "Z from your surveyed surface." : "", S.map !== "off" && P.zone ? "Map imagery is often 1–5 m off: zoom in, and check on site before relying on it." : ""].filter(Boolean).join(" ");
+    h = `<div class="ch"><b>Map point</b><span class="ds">${ll ? `${ll.lat.toFixed(7)}, ${ll.lon.toFixed(7)}` : ""}</span>${x}</div>
+      <div class="cg"><span>N <b>${fx(pick.n + P.cal.dn)}</b></span><span>E <b>${fx(pick.e + P.cal.de)}</b></span><span>Z <b>${fx(pick.z)}</b></span>${f ? `<span>From you <b>${fdist(Math.hypot(pick.e - f.e, pick.n - f.n))}</b></span>` : ""}</div>
+      ${note ? `<div class="muted" style="font-size:12px">${note}</div>` : ""}
+      <div class="cb"><button class="btn sm primary" data-act="picksave">Save point</button><button class="btn sm" data-act="pickgo">Go there</button></div>`;
   } else if (card.type === "line") {
     const ln = lineById(card.id); if (!ln) { hideCard(); return; }
     const st = lineStats(ln);
@@ -1744,7 +1775,7 @@ function renderCard() {
       <span>ΔN <b>${sg(dn)}</b></span><span>ΔE <b>${sg(de)}</b></span></div>`;
   } else if (card.type === "stake") {
     const t = stakeTarget(card); if (!t) { hideCard(); return; }
-    const steps = card.tgt ? `<button class="btn sm" data-act="sta-">−${S.staStep} m</button><button class="btn sm" data-act="sta+">+${S.staStep} m</button>`
+    const steps = card.tgt && card.line == null ? "" : card.tgt ? `<button class="btn sm" data-act="sta-">−${S.staStep} m</button><button class="btn sm" data-act="sta+">+${S.staStep} m</button>`
       : `<button class="btn sm" data-act="prev" aria-label="Previous point">◀</button><button class="btn sm" data-act="next" aria-label="Next point">▶</button>`;
     h = `<div class="ch"><b>Stake ${esc(t.label)}</b>${t.code ? `<span class="code" style="--c:${codeColor(t.code)}">${esc(t.code)}</span>` : ""}<span class="ds">${isNum(t.z) ? "design Z " + fx(t.z + P.cal.dz, 3) : ""}</span>${x}</div>
       <div class="nav"><div class="arrow" id="navArrow"><svg viewBox="0 0 40 40" aria-hidden="true"><path d="M20 2 L32 35 L20 27 L8 35 Z"/></svg></div>
@@ -1841,6 +1872,8 @@ $("#card").addEventListener("click", (e) => {
     startStake(L[i].id);
   }
   else if (act === "storestake") storeStaked();
+  else if (act === "picksave") savePick();
+  else if (act === "pickgo") { if (G.watch == null) gpsStart(); showCard({ type: "stake", tgt: { e: pick.e, n: pick.n, z: null, label: "map pin" } }); pick = null; updateToolHint(); requestDraw(); }
   else if (act === "sline") { const id = card.id; if (lineSegs(lineById(id)).length === 0) { toast("That line has no length"); return; } if (G.watch == null) gpsStart(); showCard({ type: "sline", id }); sel = { type: "line", id }; requestDraw(); }
   else if (act === "gosta") {
     const ln = lineById(card.id);
@@ -1855,6 +1888,21 @@ $("#card").addEventListener("click", (e) => {
   else if (act === "ldel") { if (confirm("Delete this line? The points stay.")) { const id = card.id, dl = lineById(id); if (dl) logEv("line", { c: dl.code, a: "deleted", n: dl.pts.length }); P.lines = P.lines.filter((l) => l.id !== id); for (const [k, v] of Object.entries(P.open)) if (v === id) delete P.open[k]; hideCard(); touch(false); renderLineBox(); } }
   else if (act === "courses") showCourses(lineById(card.id));
 });
+function savePick() {
+  if (!pick) return;
+  const pt = { name: $("#ptName").value.trim() || suggestName(), code: P.code, desc: $("#ptDesc").value.trim(), ue: pick.e, un: pick.n, uz: isNum(pick.z) ? pick.z - P.cal.dz : null,
+    t: Date.now(), src: "map", noSurf: true, pick: { m: P.zone ? S.map : "off", r: Math.round(pick.r * 1000) / 1000 } };
+  if (isNum(pick.z)) pt.pick.z = "surface";
+  if (P.zone) { const ll = fromUTM(pt.ue, pt.un, P.zone, P.south); pt.lat = ll.lat; pt.lon = ll.lon; }
+  const ask = S.askAttr && codeAttrs(pt.code).length > 0;
+  if (!ask) carryAttrs(pt);
+  addPoint(pt);
+  toast(`Saved ${pt.name} · ${pt.code} from the map${isNum(pt.uz) ? "" : " · no elevation"}`);
+  pick = null; sel = { type: "point", id: pt.id }; showCard({ type: "point", id: pt.id }); updateToolHint(); requestDraw();
+  if (ask) askAttrs(pt);
+}
+const MAPNAME = { sat: "satellite map", street: "street map", off: "plot" };
+const pickTxt = (k) => `picked on the ${MAPNAME[k.m] || "map"} at ${k.r} m per screen pixel${k.z ? "; Z from the surveyed surface" : ""}`;
 function showCourses(ln) {
   const rows = courseRows(ln), st = lineStats(ln);
   $("#infoTitle").textContent = `${ln.code} line · bearings and distances`;
@@ -1872,7 +1920,7 @@ function showCourses(ln) {
 }
 
 /* ================= contours from a Delaunay TIN ================= */
-let contourCache = { key: "", segs: [] };
+let contourCache = { key: "", segs: [], tin: [] };
 function delaunay(pts) {
   const n = pts.length; if (n < 3) return [];
   let minx = Infinity, miny = Infinity, maxx = -Infinity, maxy = -Infinity;
@@ -1909,7 +1957,7 @@ function getContours() {
     const k = Math.round(p.ue * 50) + "," + Math.round(p.un * 50); if (seen.has(k)) continue; seen.add(k);
     pts.push({ x: p.ue, y: p.un, z: p.uz + P.cal.dz });
   }
-  const segs = [];
+  const segs = [], tin = [];
   if (pts.length >= 3 && pts.length <= 6000) {
     const tris = delaunay(pts), iv = Number(S.civ) || 1;
     let maxEdge = Number(S.tinMax) || 0;
@@ -1920,6 +1968,7 @@ function getContours() {
     for (const [a, b, c] of tris) {
       const A = pts[a], B = pts[b], C = pts[c];
       if (maxEdge && (Math.hypot(A.x - B.x, A.y - B.y) > maxEdge || Math.hypot(B.x - C.x, B.y - C.y) > maxEdge || Math.hypot(C.x - A.x, C.y - A.y) > maxEdge)) continue;
+      tin.push([A, B, C]);
       const zmin = Math.min(A.z, B.z, C.z), zmax = Math.max(A.z, B.z, C.z);
       if (zmax - zmin > iv * 400) continue;
       for (let k = Math.ceil(zmin / iv); k * iv < zmax; k++) {
@@ -1931,8 +1980,17 @@ function getContours() {
       }
     }
   }
-  contourCache = { key, segs };
+  contourCache = { key, segs, tin };
   return contourCache;
+}
+// Ground elevation (grid Z) at a spot inside the surveyed surface, linear on the TIN; null outside it.
+function surfaceZ(e, n) {
+  for (const [A, B, C] of getContours().tin) {
+    const d = (B.y - C.y) * (A.x - C.x) + (C.x - B.x) * (A.y - C.y); if (!d) continue;
+    const a = ((B.y - C.y) * (e - C.x) + (C.x - B.x) * (n - C.y)) / d, b = ((C.y - A.y) * (e - C.x) + (A.x - C.x) * (n - C.y)) / d, c = 1 - a - b;
+    if (a >= -1e-9 && b >= -1e-9 && c >= -1e-9) return a * A.z + b * B.z + c * C.z;
+  }
+  return null;
 }
 
 /* ================= UI rendering ================= */
@@ -1987,7 +2045,7 @@ function renderLog() {
   $("#logList").innerHTML = rows.length ? rows.map((e) => { const t = esc(logText(e)).split("\n"); return `<div class="logrow"><b>${t[0]}</b>${t.length > 1 ? "\n" + t.slice(1).join("\n") : ""}</div>`; }).join("")
     : `<div class="empty">Every shot, edit, deletion and calibration is written here as you work, with the raw GPS values.</div>`;
 }
-const accLbl = (p) => (p.stake ? "staked" : p.src === "gps" ? (p.off ? "off ±" : "±") + fx(p.hAcc, 1) : { import: "imp", offset: "offset" }[p.src] || "typed");
+const accLbl = (p) => (p.stake ? "staked" : p.src === "gps" ? (p.off ? "off ±" : "±") + fx(p.hAcc, 1) : { import: "imp", offset: "offset", map: "map" }[p.src] || "typed");
 function renderPoints() {
   if (ptTab === "log") { renderLog(); return; }
   const q = $("#ptSearch").value.trim().toLowerCase();
@@ -2042,7 +2100,8 @@ function openPointDlg(p) {
     if (p.src === "gps") {
       lines.push(`GPS altitude ${fx(p.alt, 3)} m − phone height ${fx(p.hi, 2)} m`);
       lines.push(`±H ${fx(p.hAcc, 1)} m  ±V ${fx(p.vAcc, 1)} m  · ${p.nfix} fix${p.nfix === 1 ? "" : "es"}${p.sdH != null ? `  · spread H ${p.sdH.toFixed(2)} m` : ""}${p.sdV != null ? ` V ${p.sdV.toFixed(2)} m` : ""}`);
-    } else lines.push({ import: "Imported point", offset: "Offset point" }[p.src] || "Typed-in point");
+    } else lines.push({ import: "Imported point", offset: "Offset point", map: "Point picked on the map, not measured" }[p.src] || "Typed-in point");
+    if (p.pick) lines.push(pickTxt(p.pick).replace(/^p/, "P"));
     if (p.off) lines.push(`Offset from ${p.off.from}: ${offTxt(p.off)}`);
     if (p.stake) lines.push(`Staked ${p.stake.of}: ΔN ${sg(p.un - p.stake.n)} ΔE ${sg(p.ue - p.stake.e)}${isNum(p.stake.z) && isNum(p.uz) ? ` ΔZ ${sg(p.uz - p.stake.z)}` : ""}`);
     if (p.edited) lines.push("Coordinates edited by hand");
@@ -2086,6 +2145,7 @@ $("#ptForm").addEventListener("submit", (e) => {
     const zNow = gZ(p);
     if (Z == null) { if (zNow != null) { p.uz = null; p.edited = true; } }
     else if (zNow == null || Math.abs(Z - zNow) > 0.0005) { p.uz = Z - P.cal.dz; p.edited = true; }
+    if (p.pick && p.pick.z && (Z == null || zNow == null || Math.abs(Z - zNow) > 0.0005)) delete p.pick.z;
     const ch = [], f3 = (v) => (isNum(v) ? v.toFixed(3) : "");
     for (const k of ["name", "code", "desc"]) if (b4[k] !== (p[k] || "")) ch.push([k, b4[k], p[k] || ""]);
     for (const [k, v] of [["N", gN(p)], ["E", gE(p)], ["Z", gZ(p)]]) if (f3(b4[k]) !== f3(v)) ch.push([k, f3(b4[k]), f3(v)]);
@@ -2266,7 +2326,7 @@ function createProject(name) {
   P = newProject(name); logEv("proj", { a: "created", name }); saveNow(); afterProjectChange(); toast(`Created ${name}`);
 }
 function afterProjectChange() {
-  rev++; cancelAvg(); setAuto(false); pendingOff = null; sel = null; card = null; $("#card").hidden = true; conn = []; meas = { a: null, b: null }; skHist = []; G.trail = [];
+  rev++; cancelAvg(); setAuto(false); pendingOff = null; pick = null; sel = null; card = null; $("#card").hidden = true; conn = []; meas = { a: null, b: null }; skHist = []; G.trail = [];
   if (G.fix && G.watch != null) {
     if (!P.zone) { P.zone = zoneOf(G.fix.lat, G.fix.lon); P.south = G.fix.lat < 0; }
     const u = toUTM(G.fix.lat, G.fix.lon, P.zone, P.south); G.fix.e = u.e; G.fix.n = u.n;

@@ -33,6 +33,12 @@ See [`../survey-ios/README.md`](../survey-ios/README.md) to build it with Xcode 
 - **Plot**: pan and pinch-zoom; points coloured by code with names and elevations; your position
   with its accuracy circle; GPS track; grid, scale bar and north arrow; satellite or street
   background (one tap on *Map*; it needs mobile data or Wi-Fi); contour preview from a TIN of the point elevations.
+- **Pick points from the map**: choose *Pick*, then tap the satellite map or plot where a point goes; tap again
+  to move the pin, and zoom in for precision. *Save point* stores it with the current code and next point
+  name; *Go there* stakes out to it without saving. Inside your surveyed area the elevation is read from the
+  surface of your shots; elsewhere you can type one. Picked points draw as hollow diamonds and are marked
+  `map` in the point list, exports and field book, so they are never mistaken for measured points. They are
+  left out of the contours, and imagery is often 1–5 m off, so check on site before relying on them.
 - **Sketch**: draw with a finger and place notes. Drawings are stored in ground coordinates.
 - **Measure**: distance, azimuth, quadrant bearing, ΔZ, slope between points or places.
   Closed shapes show area and perimeter, with a bearings-and-distances table.
