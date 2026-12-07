@@ -5,8 +5,10 @@ elevation, coded points (single shots or averaged) with attributes, offset shots
 field-to-finish codes, stakeout, a field book, sketching on the plot, and exports for CAD/GIS. It runs in Safari and installs to the Home Screen.
 It needs no App Store install and works without signal once installed.
 
-Open it at **https://offearon-ai.github.io/ema-scanner/survey/** (after it is published to GitHub Pages),
-then in Safari tap **Share › Add to Home Screen**.
+Open it at **https://offearon-ai.github.io/ema-scanner/survey/**, then in Safari tap **Share › Add to Home Screen**.
+
+There is also a native iPhone app built from the same code, which keeps GPS running with the screen locked.
+See [`../survey-ios/README.md`](../survey-ios/README.md) to build it with Xcode on a Mac.
 
 ## What it does
 

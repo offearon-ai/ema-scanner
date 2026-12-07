@@ -455,7 +455,7 @@ table.crs td.r, table.crs th.r { text-align: right; }
             <li><b>Map</b> turns the satellite background on or off in one tap (it starts GPS if needed and needs mobile data or Wi-Fi). <b>Layers</b> switches to a street map and sets labels and contours.</li>
           </ul>
           <p><b>Accuracy.</b> The iPhone's own GPS is typically within 3–5 m horizontally under open sky and less near buildings and trees. Its elevation is often 5–10 m off and drifts with the weather, so treat contours as a preview. Calibrating on a benchmark removes the constant offset, and averaging reduces the scatter. For engineering-grade topography (centimetres), pair the iPhone with an external GNSS/RTK receiver that feeds iPhone Location Services (EOS Arrow, Bad Elf and similar). This app then uses its positions automatically.</p>
-          <p><b>Location permission.</b> If GPS won't start: iPhone Settings › Privacy &amp; Security › Location Services › Safari Websites → <b>While Using the App</b> and <b>Precise Location</b> on. Positions stop when the screen locks. The app keeps the screen on while GPS runs; if your iPhone still dims, set Settings › Display &amp; Brightness › Auto-Lock to Never while surveying.</p>
+          <p id="locHelp"><b>Location permission.</b> If GPS won't start: iPhone Settings › Privacy &amp; Security › Location Services › Safari Websites → <b>While Using the App</b> and <b>Precise Location</b> on. Positions stop when the screen locks. The app keeps the screen on while GPS runs; if your iPhone still dims, set Settings › Display &amp; Brightness › Auto-Lock to Never while surveying.</p>
         </div>
       </div>
       <p class="summary" style="text-align:center">Field Survey GPS · data stays on this phone until you export it</p>
@@ -599,6 +599,17 @@ table.crs td.r, table.crs th.r { text-align: right; }
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => Array.from(r.querySelectorAll(s));
 const D2R = Math.PI / 180, R2D = 180 / Math.PI;
+const NATIVE = !!window.SurveyNative; // running inside the iPhone app (survey-ios), which supplies GPS, compass, sharing and keep-awake
+let nativeT = 0;
+// In the iPhone app, also keep a copy of all survey data in the app's own files, in case iOS clears web storage.
+function nativePersist(now) {
+  if (!NATIVE) return;
+  clearTimeout(nativeT);
+  const run = () => {
+    try { const o = {}; for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k.startsWith("survey1.")) o[k] = localStorage.getItem(k); } SurveyNative.persist(JSON.stringify(o)); } catch (e) { /* the next save tries again */ }
+  };
+  if (now) run(); else nativeT = setTimeout(run, 2000);
+}
 const isNum = (v) => typeof v === "number" && Number.isFinite(v);
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -699,7 +710,7 @@ const DEF_S = { hi: 1.0, avg: 10, maxAcc: 10, autoDist: 5, dec: 3, awake: true, 
   decl: 0, askAttr: true, stakeTol: 0.5, staStep: 10, f2f: "c3d", f2fB: "B", f2fE: "E", f2fC: "CLS" };
 let S = Object.assign({}, DEF_S, lsGet(KEY + ".settings", {}));
 if (!Array.isArray(S.codes) || !S.codes.length) { S.codes = DEFAULT_CODES.map((c) => ({ ...c, attrs: cloneAttrs(c.attrs) })); S.codesV = 2; }
-const saveSettings = () => lsSet(KEY + ".settings", S);
+const saveSettings = () => { const ok = lsSet(KEY + ".settings", S); nativePersist(); return ok; };
 if (S.codesV !== 2) { // code lists saved before attributes existed get the default templates and the STK code
   for (const c of S.codes) if (!Array.isArray(c.attrs)) c.attrs = cloneAttrs(DEF_ATTRS[c.code]);
   if (!S.codes.some((c) => c.code === "STK")) { const d = DEFAULT_CODES.find((c) => c.code === "STK"); S.codes.push({ ...d, attrs: [] }); }
@@ -735,6 +746,7 @@ function saveNow() {
   if (!ent) { ent = { id: P.id }; index.unshift(ent); }
   Object.assign(ent, { name: P.name, updated: P.updated, n: P.points.length });
   lsSet(KEY + ".index", index); lsSet(KEY + ".cur", P.id);
+  nativePersist();
 }
 function saveSoon() { clearTimeout(saveT); saveT = setTimeout(saveNow, 600); }
 function touch(pointsChanged = true) { if (pointsChanged) rev++; saveSoon(); requestDraw(); }
@@ -821,7 +833,7 @@ const G = { watch: null, fix: null, err: "", warn: "", trail: [], autoLast: null
 let autoOn = false;
 function gpsStart() {
   if (!("geolocation" in navigator)) { toast("This browser can't read the location."); return false; }
-  if (!window.isSecureContext) toast("Location only works when the app is opened from its https:// address.", 5000);
+  if (!window.isSecureContext && !NATIVE) toast("Location only works when the app is opened from its https:// address.", 5000);
   G.err = ""; G.fix = null;
   G.watch = navigator.geolocation.watchPosition(onFix, onGpsErr, { enableHighAccuracy: true, maximumAge: 0, timeout: 30000 });
   logEv("gps", { on: true });
@@ -835,8 +847,10 @@ function gpsStop() {
 }
 function onGpsErr(e) {
   if (e.code === 1) {
-    G.err = "Location permission is off. iPhone Settings › Privacy & Security › Location Services: turn it on, then Safari Websites → While Using the App with Precise Location on.";
+    G.err = NATIVE ? "Location permission is off. iPhone Settings › Survey GPS › Location → While Using the App, with Precise Location on."
+      : "Location permission is off. iPhone Settings › Privacy & Security › Location Services: turn it on, then Safari Websites → While Using the App with Precise Location on.";
     gpsStop();
+    if (NATIVE) setTimeout(() => { if (confirm("Location is off for Survey GPS. Open Settings to allow it?")) SurveyNative.openSettings(); }, 200);
   } else if (e.code === 3) G.err = "Still waiting for GPS. Move to open sky, away from buildings and trees.";
   else G.err = "Position unavailable: " + (e.message || "no signal");
   updateGpsUi(); renderLineBox();
@@ -856,7 +870,7 @@ function onFix(pos) {
   if (hadErr !== G.err || hadWarn !== G.warn) renderLineBox();
   const last = G.trail[G.trail.length - 1];
   if (f.acc <= Math.max(S.maxAcc, 15) && (!last || Math.hypot(f.e - last.e, f.n - last.n) > 0.7)) { G.trail.push({ e: f.e, n: f.n }); if (G.trail.length > 3000) G.trail.splice(0, 1000); }
-  if (A) collect(f); else if (autoOn) autoLog(f);
+  if (A) collect(f); else if (autoOn) autoLog(f, now - f.t > 5000);
   if (follow) { view.e = f.e; view.n = f.n; }
   updateReadout(); updateGpsUi(); updateNav(); requestDraw();
 }
@@ -942,7 +956,7 @@ function pointFromFixes(fixes, meta) {
   const sdH = n > 1 ? Math.sqrt(fixes.reduce((s, f) => s + (f.e - m.e) ** 2 + (f.n - m.n) ** 2, 0) / (n - 1)) : null;
   const hi = Number(S.hi) || 0;
   return { name: meta.name, code: meta.code, desc: meta.desc, ue: m.e, un: m.n, uz: alt == null ? null : alt - hi, alt, hi,
-    lat: la / m.w, lon: lo / m.w, hAcc: fixes.reduce((s, f) => s + f.acc, 0) / n, vAcc, sdH, sdV, nfix: n, t: Date.now(), src: "gps" };
+    lat: la / m.w, lon: lo / m.w, hAcc: fixes.reduce((s, f) => s + f.acc, 0) / n, vAcc, sdH, sdV, nfix: n, t: Math.min(Date.now(), fixes[n - 1].t || Date.now()), src: "gps" };
 }
 function finishRecord() {
   if (!A || !A.fixes.length) return;
@@ -969,14 +983,18 @@ function finishRecord() {
   if (ask) askAttrs(pt);
   renderLineBox();
 }
-function autoLog(f) {
+function autoLog(f, late) {
   if (f.acc > S.maxAcc) return;
   if (G.autoLast && Math.hypot(f.e - G.autoLast.e, f.n - G.autoLast.n) < S.autoDist) return;
   G.autoLast = { e: f.e, n: f.n };
   const pt = pointFromFixes([f], { name: $("#ptName").value.trim() || suggestName(), code: P.code, desc: $("#ptDesc").value.trim() });
-  carryAttrs(pt); addPoint(pt);
+  carryAttrs(pt); addPoint(pt, late);
+  if (late) { // positions the iPhone app kept while the screen was locked arrive in a burst: one message, no beeps
+    G.lateN = (G.lateN || 0) + 1; clearTimeout(G.lateT);
+    G.lateT = setTimeout(() => { toast(`${G.lateN} Auto point${G.lateN === 1 ? "" : "s"} added from while the screen was locked`, 4000); G.lateN = 0; }, 500);
+  }
 }
-function addPoint(pt) {
+function addPoint(pt, quiet) {
   pt.id = ++P.seq;
   const dup = P.points.some((p) => p.name === pt.name);
   compact(pt);
@@ -986,6 +1004,7 @@ function addPoint(pt) {
   rev++; saveNow(); requestDraw();
   $("#ptName").value = nextName(pt.name);
   renderLineBox(); renderCounts(); renderChips(); if (activeView === "vPoints") renderPoints();
+  if (quiet) return;
   if (pt.src === "gps") {
     beep();
     toast(`Saved ${pt.name} · ${pt.code} · ±${pt.hAcc.toFixed(1)} m${pt.nfix > 1 ? ` · ${pt.nfix} fixes` : ""}${pt.off ? " · offset" : ""}${dup ? ` · name ${pt.name} was already used` : ""}`, dup ? 4500 : 2800);
@@ -1054,7 +1073,7 @@ const convergence = (lat, lon) => (P.zone ? Math.atan(Math.tan((lon - lon0Of(P.z
 function gridHeading() {
   if (compassH == null) return null;
   const f = G.fix, c = f ? convergence(f.lat, f.lon) : 0;
-  return (((compassH + (Number(S.decl) || 0) - c) % 360) + 360) % 360;
+  return (((compassH + (compassTrue ? 0 : Number(S.decl) || 0) - c) % 360) + 360) % 360;
 }
 function offsetTarget(st, o) {
   const a = o.az * D2R, s = Math.sin(a), c = Math.cos(a);
@@ -1199,14 +1218,24 @@ function beep(freq = 1046, dur = 0.09) {
 }
 let wakeLock = null;
 async function wakeOn() {
+  if (NATIVE) { SurveyNative.keepAwake(!!S.awake && G.watch != null); return; }
   if (!S.awake || G.watch == null || wakeLock || !("wakeLock" in navigator) || document.hidden) return;
   try { wakeLock = await navigator.wakeLock.request("screen"); wakeLock.addEventListener("release", () => { wakeLock = null; }); } catch (e) { wakeLock = null; }
 }
-function wakeOff() { if (wakeLock) wakeLock.release().catch(() => {}); wakeLock = null; }
+function wakeOff() { if (NATIVE) SurveyNative.keepAwake(false); if (wakeLock) wakeLock.release().catch(() => {}); wakeLock = null; }
 
 /* ----- compass (for Go to) ----- */
-let compassH = null, compassOn = false;
+let compassH = null, compassOn = false, compassTrue = false;
 async function enableCompass() {
+  if (NATIVE) {
+    window.__nativeHeading = (h, acc, isTrue) => {
+      compassH = h; compassTrue = !!isTrue;
+      if (!oriQueued) { oriQueued = true; requestAnimationFrame(() => { oriQueued = false; updateNav(); requestDraw(); }); }
+    };
+    SurveyNative.heading(true); compassOn = true;
+    setTimeout(() => { if (compassH == null) toast("No compass reading yet. Move the phone in a figure 8."); }, 2500);
+    return;
+  }
   try {
     if (typeof DeviceOrientationEvent !== "undefined" && typeof DeviceOrientationEvent.requestPermission === "function") {
       const r = await DeviceOrientationEvent.requestPermission();
@@ -2173,7 +2202,7 @@ $("#offCompass").addEventListener("click", async () => {
   const fill = () => {
     const h = gridHeading(); if (h == null) return false;
     const f = $("#offForm").elements; f.oaz.value = h.toFixed(1); f.otoward.value = "";
-    $("#offNote").textContent = `Compass ${h.toFixed(1)}° (grid, after declination ${Number(S.decl) || 0}°). Hold the phone flat, pointing along the line, away from metal and cars.`;
+    $("#offNote").textContent = `Compass ${h.toFixed(1)}° (grid, ${compassTrue ? "from true north" : `after declination ${Number(S.decl) || 0}°`}). Hold the phone flat, pointing along the line, away from metal and cars.`;
     return true;
   };
   if (!fill()) setTimeout(() => { if (!fill()) toast("No compass reading. Type the direction instead."); }, 800);
@@ -2407,6 +2436,12 @@ function expPNG() {
 }
 function shareFile(name, data, mime) {
   const blob = data instanceof Blob ? data : new Blob([data], { type: mime });
+  if (NATIVE) {
+    const r = new FileReader();
+    r.onload = () => SurveyNative.share(name, mime, String(r.result).split(",")[1] || "");
+    r.onerror = () => toast("Couldn't prepare the file");
+    r.readAsDataURL(blob); return;
+  }
   let file = null;
   try { file = new File([blob], name, { type: mime }); } catch (e) { file = null; }
   if (file && navigator.canShare && navigator.share) {
@@ -2637,7 +2672,7 @@ $("#addCodeBtn").addEventListener("click", () => {
   $("#newCode").value = ""; $("#newCodeDesc").value = ""; renderProject(); renderChips();
 });
 document.addEventListener("visibilitychange", () => {
-  if (document.hidden) saveNow();
+  if (document.hidden) { saveNow(); nativePersist(true); }
   else { wakeOn(); updateGpsUi(); }
 });
 window.addEventListener("pagehide", saveNow);
@@ -2658,7 +2693,8 @@ setInterval(() => { if (G.watch != null) { updateGpsUi(); updateReadout(); if (G
   afterProjectChange();
   updateGpsUi();
   const ios = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
-  const standalone = navigator.standalone === true || matchMedia("(display-mode: standalone)").matches;
+  const standalone = NATIVE || navigator.standalone === true || matchMedia("(display-mode: standalone)").matches;
+  if (NATIVE) $("#locHelp").innerHTML = "<b>Location.</b> If GPS won't start: iPhone Settings › Survey GPS › Location → <b>While Using the App</b>, with <b>Precise Location</b> on. In this app GPS keeps running when the screen locks or you switch apps (iPhone shows a blue location badge). Positions taken meanwhile, including Auto points, are added when you come back. Tap Stop when you finish to save battery.";
   if (ios && !standalone) { $("#installNote").hidden = false; if (!S.installSeen) showCard({ type: "install" }); }
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
   if ("serviceWorker" in navigator && (location.protocol === "https:" || location.hostname === "localhost")) navigator.serviceWorker.register("sw.js").catch(() => {});
