@@ -207,6 +207,23 @@ table.crs th, table.crs td { text-align: left; padding: 5px 4px; border-top: 1px
 table.crs th { font-family: var(--ui); font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; border-top: 0; }
 table.crs td.r, table.crs th.r { text-align: right; }
 
+.attrrow { display: grid; grid-template-columns: 1fr 104px 40px; gap: 6px; padding-top: 8px; border-top: 1px solid var(--line); }
+.attrrow .ex { grid-column: 1 / 3; }
+.attrrow button { height: 40px; border: 0; background: var(--surface2); border-radius: 8px; color: var(--muted); font-size: 18px; }
+.coderow .cedit { all: unset; box-sizing: border-box; display: flex; gap: 9px; align-items: center; flex: 1 1 auto; min-width: 0; cursor: pointer; min-height: 34px; }
+.coderow .cedit small { color: var(--accent); font-weight: 700; font-size: 12px; flex: 0 0 auto; }
+.attrs { font-size: 12.5px; color: var(--muted); display: flex; flex-wrap: wrap; gap: 2px 12px; }
+.attrs b { color: var(--fg); font-weight: 650; }
+.navnums .guide { font-weight: 700; color: var(--fg); font-size: 14px; }
+.cutfill { font-weight: 800; }
+.cutfill.cut { color: var(--bad); }
+.cutfill.fill { color: var(--accent); }
+.segwide { display: flex; margin-bottom: 10px; }
+.segwide button { flex: 1; }
+.logrow { padding: 7px 12px; border-top: 1px solid var(--line); font: 12px/1.45 var(--mono); font-variant-numeric: tabular-nums; color: var(--muted); white-space: pre-wrap; overflow-wrap: anywhere; -webkit-user-select: text; user-select: text; }
+.logrow:first-child { border-top: 0; }
+.logrow b { color: var(--fg); font-weight: 650; }
+#offBtn { flex: 0 0 auto; }
 .toast { position: fixed; left: 50%; top: calc(env(safe-area-inset-top, 0px) + 148px); transform: translateX(-50%) translateY(-8px); background: var(--fg); color: var(--bg); padding: 10px 15px; border-radius: 12px; font-size: 14px; font-weight: 600; max-width: calc(100vw - 30px); width: max-content; box-shadow: 0 6px 24px rgba(0,0,0,.3); opacity: 0; transition: opacity .2s, transform .2s; z-index: 50; pointer-events: none; text-align: center; }
 .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
 </style>
@@ -253,6 +270,7 @@ table.crs td.r, table.crs th.r { text-align: right; }
       <div class="prow">
         <label class="ptno">Pt <input id="ptName" autocomplete="off" autocapitalize="characters" spellcheck="false"></label>
         <input id="ptDesc" placeholder="Description (optional)" autocomplete="off" maxlength="80">
+        <button id="offBtn" class="btn tog" aria-pressed="false" title="Offset shot: measure to a feature you can't stand on">Offset</button>
       </div>
       <div class="prow">
         <select id="avgSel" data-set="avg" data-type="num" aria-label="Averaging time">
@@ -294,12 +312,19 @@ table.crs td.r, table.crs th.r { text-align: right; }
 
   <section id="vPoints" class="view scroll">
     <div class="wrap">
-      <div class="toolbar">
-        <input id="ptSearch" type="search" placeholder="Search name, code or description" autocomplete="off">
-        <button class="btn" id="addPtBtn">+ Add</button>
+      <div class="seg segwide" id="ptTabs"><button data-pt="list" aria-pressed="true">Points</button><button data-pt="log" aria-pressed="false">Field book</button></div>
+      <div id="ptListBox">
+        <div class="toolbar">
+          <input id="ptSearch" type="search" placeholder="Search name, code, description or attribute" autocomplete="off">
+          <button class="btn" id="addPtBtn">+ Add</button>
+        </div>
+        <p class="summary" id="ptSummary"></p>
+        <div class="list" id="ptList"></div>
       </div>
-      <p class="summary" id="ptSummary"></p>
-      <div class="list" id="ptList"></div>
+      <div id="logBox" hidden>
+        <p class="summary" id="logSummary"></p>
+        <div class="list" id="logList"></div>
+      </div>
     </div>
   </section>
 
@@ -337,11 +362,14 @@ table.crs td.r, table.crs th.r { text-align: right; }
         <h2>Export &amp; share</h2>
         <div class="explist">
           <button class="btn" data-exp="pnezd">Points CSV · PNEZD <small>Civil 3D, Carlson, total station software</small></button>
-          <button class="btn" data-exp="csv">Full CSV <small>with lat/lon, UTM, accuracy, time</small></button>
+          <button class="btn" data-exp="f2f">Points CSV · field-to-finish <small>PNEZD with linework codes so the office software draws your lines</small></button>
+          <button class="btn" data-exp="csv">Full CSV <small>with lat/lon, UTM, accuracy, attributes, time</small></button>
           <button class="btn" data-exp="dxf">DXF drawing <small>points, labels, lines, sketch; contours if shown</small></button>
           <button class="btn" data-exp="kml">KML <small>Google Earth</small></button>
           <button class="btn" data-exp="geojson">GeoJSON <small>QGIS, ArcGIS</small></button>
           <button class="btn" data-exp="png">Plot image <small>PNG of the plot as last framed on Survey</small></button>
+          <button class="btn" data-exp="stake">Stakeout report <small>CSV of design vs staked positions and differences</small></button>
+          <button class="btn" data-exp="log">Field book <small>.txt log of every shot, edit and calibration</small></button>
           <button class="btn" data-exp="json">Project backup <small>.json, restore later</small></button>
         </div>
         <div class="btnrow">
@@ -374,12 +402,33 @@ table.crs td.r, table.crs th.r { text-align: right; }
           <input data-set="tinMax" data-type="num" inputmode="decimal">
           <small>0 = automatic. Stops contours from bridging large gaps between shots.</small>
         </label>
+        <label class="field">Stakeout tolerance
+          <select data-set="stakeTol" data-type="num"><option value="0.1">0.10 m</option><option value="0.25">0.25 m</option><option value="0.5">0.50 m</option><option value="1">1 m</option><option value="2">2 m</option><option value="3">3 m</option><option value="5">5 m</option></select>
+          <small>Inside this distance the stakeout card turns green and beeps.</small>
+        </label>
+        <label class="field">Station step for line stakeout (m)
+          <input data-set="staStep" data-type="num" inputmode="decimal">
+        </label>
+        <label class="field">Magnetic declination (° east +, west −)
+          <input data-set="decl" data-type="num" autocomplete="off">
+          <small>The phone compass points to magnetic north. Enter your area's declination (NOAA's magnetic field calculator gives it) so compass directions match the grid. Use 0 if unsure.</small>
+        </label>
+        <label class="field">Linework codes for field-to-finish
+          <select data-set="f2f"><option value="c3d">Civil 3D (B · E · CLS)</option><option value="carlson">Carlson (ST · END · CLO)</option><option value="custom">Custom</option></select>
+        </label>
+        <div class="fgrid3" id="f2fCustom" hidden>
+          <label>Begin<input data-set="f2fB" autocapitalize="characters" autocomplete="off" spellcheck="false"></label>
+          <label>End<input data-set="f2fE" autocapitalize="characters" autocomplete="off" spellcheck="false"></label>
+          <label>Close<input data-set="f2fC" autocapitalize="characters" autocomplete="off" spellcheck="false"></label>
+        </div>
+        <label class="check"><input type="checkbox" data-set="askAttr" data-type="bool"> Ask for attributes after each shot (codes that have them)</label>
         <label class="check"><input type="checkbox" data-set="awake" data-type="bool"> Keep the screen on while GPS is running</label>
         <label class="check"><input type="checkbox" data-set="beep" data-type="bool"> Beep when a point is saved</label>
       </div>
 
       <div class="box">
         <h2>Point codes</h2>
+        <p>Tap a code to change its description and the attributes asked for in the field (species, size, pole number…).</p>
         <div class="codes" id="codeList"></div>
         <div class="prow">
           <input id="newCode" placeholder="Code, e.g. KERB" autocapitalize="characters" autocomplete="off" spellcheck="false" style="flex:0 0 120px">
@@ -398,7 +447,10 @@ table.crs td.r, table.crs th.r { text-align: right; }
             <li><b>Auto</b> records a point every few metres while you walk, for ground profiles and road edges.</li>
             <li><b>Sketch</b> to draw on the plot with your finger and add notes. Drawings are tied to ground coordinates and go into the DXF.</li>
             <li><b>Connect</b> joins existing points into lines afterwards. <b>Measure</b> gives distance, bearing and slope between two points or places.</li>
-            <li>Tap any point and <b>Go to</b> to walk back to it: distance, bearing and an arrow (turn on the compass for a heading-up arrow).</li>
+            <li><b>Offset</b> records a feature you can't stand on (tree centre, building corner, middle of a road): type the taped distance and direction, or right/forward, measured from where you stand or from a recorded point.</li>
+            <li>Codes can carry <b>attributes</b> (tree species and size, pole number, manhole depth…). They're asked after each shot, remembered for the next shot of that code, and exported. Change them under <b>Point codes</b>.</li>
+            <li>Tap a point and <b>Stake</b> to walk to it: distance, "North 1.20 · West 0.35" (Forward/Right with the compass on) and cut/fill to its elevation. ◀ ▶ step through imported design points. <b>Store staked</b> records where the stake went and the difference. Tap a line and <b>Stake line</b> for station and offset, or to go to a station.</li>
+            <li>The <b>field-to-finish</b> CSV adds Civil 3D or Carlson linework codes (B/E/CLS or ST/END/CLO) so the office software draws your lines. The <b>field book</b> (Points › Field book) logs every shot, edit and calibration with the raw GPS values.</li>
             <li><b>Layers</b> turns on a satellite or street background (needs signal), labels and contours.</li>
           </ul>
           <p><b>Accuracy.</b> The iPhone's own GPS is typically within 3–5 m horizontally under open sky and less near buildings and trees. Its elevation is often 5–10 m off and drifts with the weather, so treat contours as a preview. Calibrating on a benchmark removes the constant offset, and averaging reduces the scatter. For engineering-grade topography (centimetres), pair the iPhone with an external GNSS/RTK receiver that feeds iPhone Location Services (EOS Arrow, Bad Elf and similar). This app then uses its positions automatically.</p>
@@ -428,6 +480,7 @@ table.crs td.r, table.crs th.r { text-align: right; }
     <label>Elevation (m)<input name="pZ" autocomplete="off" placeholder="none"></label>
     <label class="check" style="align-self:end"><input type="checkbox" name="psurf"> Use for contours</label>
   </div>
+  <div class="fgrid" id="ptAttrs" hidden></div>
   <div class="info" id="ptInfo"></div>
   <div class="dlgbtns">
     <button class="btn danger" value="delete" id="ptDel">Delete</button>
@@ -438,6 +491,46 @@ table.crs td.r, table.crs th.r { text-align: right; }
   </div>
 </form></dialog>
 <datalist id="codeData"></datalist>
+
+<dialog id="attrDlg"><form method="dialog" id="attrForm">
+  <button value="save" class="defbtn" tabindex="-1" aria-hidden="true">Save</button>
+  <h3 id="attrTitle">Attributes</h3>
+  <p id="attrNote"></p>
+  <div class="fgrid" id="attrFields"></div>
+  <div class="dlgbtns"><span class="sp"></span><button class="btn" value="skip">Skip</button><button class="btn primary" value="save">Save</button></div>
+</form></dialog>
+
+<dialog id="codeDlg"><form method="dialog" id="codeForm">
+  <button value="save" class="defbtn" tabindex="-1" aria-hidden="true">Save</button>
+  <h3 id="codeDlgTitle">Code</h3>
+  <div class="fgrid">
+    <label class="span2">Description<input name="cdesc" autocomplete="off" maxlength="60"></label>
+    <label>Colour<input type="color" name="ccolor" style="padding:2px"></label>
+  </div>
+  <p>Attributes asked for after each shot with this code. For a list, type the choices separated by commas (other values can still be typed in the field).</p>
+  <div class="codes" id="attrRows"></div>
+  <div class="btnrow"><button type="button" class="btn sm" id="addAttrRow">+ Attribute</button></div>
+  <div class="dlgbtns"><span class="sp"></span><button class="btn" value="cancel">Cancel</button><button class="btn primary" value="save">Save</button></div>
+</form></dialog>
+
+<dialog id="offDlg"><form method="dialog" id="offForm">
+  <button value="apply" class="defbtn" tabindex="-1" aria-hidden="true">Apply</button>
+  <h3>Offset shot</h3>
+  <p>For a feature you can't stand on: stand next to it, measure to it with a tape or laser, and the app works out its position.</p>
+  <label class="field">Measure from<select name="ost"></select></label>
+  <div class="seg" id="offMode"><button type="button" data-m="db" aria-pressed="true">Distance &amp; direction</button><button type="button" data-m="rf" aria-pressed="false">Right / forward</button></div>
+  <input type="hidden" name="om" value="db">
+  <div class="fgrid">
+    <label id="offDB">Horizontal distance (m)<input name="od" inputmode="decimal" autocomplete="off"></label>
+    <label id="offR" hidden>Right + / left − (m)<input name="oR" autocomplete="off"></label>
+    <label id="offF" hidden>Forward + / back − (m)<input name="oF" autocomplete="off"></label>
+    <label class="span2"><span id="oazLbl">Azimuth or bearing to the feature</span><input name="oaz" autocomplete="off" placeholder="123.5 · 123 30 15 · N 45 30 E"></label>
+    <div class="span2 prow"><button type="button" class="btn sm" id="offCompass">Use compass</button><select name="otoward" aria-label="Aim at a point"></select></div>
+    <label class="span2">Height difference ΔZ (m)<input name="odz" autocomplete="off" placeholder="0"></label>
+  </div>
+  <p id="offNote">ΔZ = feature elevation − ground at the station. The phone compass is only good to a few degrees (at 5° that is about 9 cm per metre of offset), so for long offsets aim at a point or use right/forward along a known line.</p>
+  <div class="dlgbtns"><button class="btn danger" value="clear" id="offClear">Clear</button><span class="sp"></span><button class="btn" value="cancel">Cancel</button><button class="btn primary" value="apply" id="offApply">Set for next shot</button></div>
+</form></dialog>
 
 <dialog id="calDlg"><form method="dialog" id="calForm">
   <button value="apply" class="defbtn" tabindex="-1" aria-hidden="true">Apply</button>
@@ -529,7 +622,10 @@ function quad(az) {
 }
 let toastT = 0;
 function toast(msg, ms = 2800) {
-  const t = $("#toast"); t.textContent = msg; t.classList.add("show");
+  const t = $("#toast"), host = document.querySelector("dialog[open]") || document.body;
+  if (t.parentNode !== host) host.appendChild(t); // a modal dialog sits in the top layer, above everything else
+  if (host !== document.body) host.addEventListener("close", () => document.body.appendChild(t), { once: true });
+  t.textContent = msg; t.classList.add("show");
   clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove("show"), ms);
 }
 const dateStamp = () => { const d = new Date(), p = (n) => String(n).padStart(2, "0"); return `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}`; };
@@ -577,16 +673,37 @@ function lsSet(k, v) {
   try { localStorage.setItem(k, JSON.stringify(v)); return true; }
   catch (e) { toast("Could not save on this phone (storage full?). Export a backup now.", 6000); return false; }
 }
+const A_ = (name, type = "text", opts = "", unit = "") => ({ name, type, options: opts ? opts.split(",") : [], unit });
+const SURF = "Asphalt,Concrete,Gravel,Earth";
+const DEF_ATTRS = {
+  EP: [A_("Surface", "list", SURF)], CL: [A_("Surface", "list", SURF)],
+  BLDG: [A_("Material", "list", "Concrete,Masonry,Wood,Steel,Mixed"), A_("Storeys", "number")],
+  FNC: [A_("Type", "list", "Chain link,Barbed wire,Wood,Concrete,Steel"), A_("Height", "number", "", "m")],
+  WALL: [A_("Type", "list", "Concrete,Block,Stone,Retaining"), A_("Height", "number", "", "m")],
+  DRN: [A_("Type", "list", "Open ditch,Lined canal,Creek,Culvert,Pipe"), A_("Width", "number", "", "m"), A_("Depth", "number", "", "m")],
+  TREE: [A_("Species", "list", "Mango,Coconut,Acacia,Narra,Palm,Pine,Oak,Eucalyptus,Unknown"), A_("Trunk diameter", "number", "", "cm"), A_("Height", "number", "", "m"), A_("Crown spread", "number", "", "m")],
+  POLE: [A_("Type", "list", "Power,Telephone,Street light,Combined"), A_("Material", "list", "Concrete,Wood,Steel"), A_("Pole number")],
+  MH: [A_("Type", "list", "Sewer,Storm,Water,Electric,Telecom,Inlet"), A_("Depth to invert", "number", "", "m"), A_("Cover size")],
+  CTRL: [A_("Mark", "list", "Monument,Nail,Rebar,Pin,Benchmark"), A_("Station name")],
+};
+const cloneAttrs = (l) => (l || []).map((a) => ({ name: a.name, type: a.type || "text", options: [...(a.options || [])], unit: a.unit || "" }));
 const DEFAULT_CODES = [
   ["GND", "Ground shot", "#7a8794"], ["EP", "Edge of pavement / road", "#e8590c"], ["CL", "Road centerline", "#e0a800"],
   ["BLDG", "Building corner", "#d6336c"], ["FNC", "Fence", "#9c36b5"], ["WALL", "Wall", "#7048e8"],
   ["TOP", "Top of slope / bank", "#5c940d"], ["TOE", "Toe of slope / bank", "#2f9e44"], ["DRN", "Drain, canal, creek", "#1c7ed6"],
   ["TREE", "Tree", "#2b8a3e"], ["POLE", "Utility pole", "#495057"], ["MH", "Manhole, inlet", "#0b7285"], ["CTRL", "Control point / benchmark", "#c92a2a"],
-].map(([code, desc, color]) => ({ code, desc, color }));
-const DEF_S = { hi: 1.0, avg: 10, maxAcc: 10, autoDist: 5, dec: 3, awake: true, beep: true, map: "off", labels: true, contours: false, civ: 0.5, tinMax: 0, trail: true, showSketch: true, readout: "grid", pen: "ink", penW: 4, installSeen: false };
+  ["STK", "Staked point (stakeout check)", "#cc5de8"],
+].map(([code, desc, color]) => ({ code, desc, color, attrs: cloneAttrs(DEF_ATTRS[code]) }));
+const DEF_S = { hi: 1.0, avg: 10, maxAcc: 10, autoDist: 5, dec: 3, awake: true, beep: true, map: "off", labels: true, contours: false, civ: 0.5, tinMax: 0, trail: true, showSketch: true, readout: "grid", pen: "ink", penW: 4, installSeen: false,
+  decl: 0, askAttr: true, stakeTol: 0.5, staStep: 10, f2f: "c3d", f2fB: "B", f2fE: "E", f2fC: "CLS" };
 let S = Object.assign({}, DEF_S, lsGet(KEY + ".settings", {}));
-if (!Array.isArray(S.codes) || !S.codes.length) S.codes = DEFAULT_CODES.map((c) => ({ ...c }));
+if (!Array.isArray(S.codes) || !S.codes.length) { S.codes = DEFAULT_CODES.map((c) => ({ ...c, attrs: cloneAttrs(c.attrs) })); S.codesV = 2; }
 const saveSettings = () => lsSet(KEY + ".settings", S);
+if (S.codesV !== 2) { // code lists saved before attributes existed get the default templates and the STK code
+  for (const c of S.codes) if (!Array.isArray(c.attrs)) c.attrs = cloneAttrs(DEF_ATTRS[c.code]);
+  if (!S.codes.some((c) => c.code === "STK")) { const d = DEFAULT_CODES.find((c) => c.code === "STK"); S.codes.push({ ...d, attrs: [] }); }
+  S.codesV = 2; saveSettings();
+}
 
 let index = lsGet(KEY + ".index", []);
 let P = null;                    // current project
@@ -594,14 +711,15 @@ let rev = 0;                     // bumps when point geometry changes (contour +
 const newId = () => "p" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
 function newProject(name) {
   return { v: 1, id: newId(), name, created: Date.now(), updated: Date.now(), zone: null, south: false, cal: { de: 0, dn: 0, dz: 0 },
-    seq: 0, code: "GND", join: false, open: {}, points: [], lines: [], sketch: [], texts: [], view: null };
+    seq: 0, code: "GND", join: false, open: {}, points: [], lines: [], sketch: [], texts: [], view: null, log: [], lastAttrs: {} };
 }
 function migrate(p) {
   const d = newProject(p.name || "Imported");
   for (const k of Object.keys(d)) if (p[k] === undefined) p[k] = d[k];
   p.cal = Object.assign({ de: 0, dn: 0, dz: 0 }, p.cal || {});
-  for (const k of ["points", "lines", "sketch", "texts"]) if (!Array.isArray(p[k])) p[k] = [];
+  for (const k of ["points", "lines", "sketch", "texts", "log"]) if (!Array.isArray(p[k])) p[k] = [];
   if (!p.open || typeof p.open !== "object") p.open = {};
+  if (!p.lastAttrs || typeof p.lastAttrs !== "object") p.lastAttrs = {};
   let mx = p.seq || 0; for (const o of [...p.points, ...p.lines]) if (isNum(o.id)) mx = Math.max(mx, o.id); p.seq = mx;
   return p;
 }
@@ -628,6 +746,54 @@ function llOf(p) {
   if (isNum(p.lat) && isNum(p.lon)) return { lat: p.lat, lon: p.lon };
   if (P.zone) return fromUTM(p.ue, p.un, P.zone, P.south);
   return null;
+}
+
+/* ----- field book: an append-only log of what happened, with the raw values ----- */
+const LOG_MAX = 5000;
+const r3 = (v) => (isNum(v) ? Math.round(v * 1000) / 1000 : null);
+const g3 = (p) => [r3(gN(p)), r3(gE(p)), r3(gZ(p))];
+function logEv(k, o = {}) {
+  if (!P) return;
+  P.log.push({ t: Date.now(), k, ...o });
+  if (P.log.length > LOG_MAX) P.log.splice(0, P.log.length - LOG_MAX);
+  saveSoon();
+  if (activeView === "vPoints" && ptTab === "log") renderLog();
+}
+function shotLog(p) {
+  const o = { p: p.name, c: p.code, g: g3(p) };
+  if (p.desc) o.d = p.desc;
+  if (p.src === "gps") Object.assign(o, { lat: p.occ ? p.occ.lat : p.lat, lon: p.occ ? p.occ.lon : p.lon, alt: p.alt, hi: p.hi, h: p.hAcc, v: p.vAcc, n: p.nfix });
+  if (p.off) o.off = p.off;
+  if (p.stake) { const s = p.stake; o.stk = { of: s.of, dN: r3(p.un - s.n), dE: r3(p.ue - s.e), dZ: isNum(s.z) && isNum(p.uz) ? r3(p.uz - s.z) : null }; }
+  if (p.attrs) o.a = p.attrs;
+  return o;
+}
+function logText(e) {
+  const d = new Date(e.t), p2 = (n) => String(n).padStart(2, "0");
+  const ts = `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())} ${p2(d.getHours())}:${p2(d.getMinutes())}:${p2(d.getSeconds())}`;
+  const n3 = (v, k = 3) => (isNum(v) ? v.toFixed(k) : "—");
+  const g = (a) => (a ? `N ${n3(a[0])}  E ${n3(a[1])}  Z ${n3(a[2])}` : "");
+  const pt = `${e.p || ""}${e.c ? " " + e.c : ""}${e.d ? ` "${e.d}"` : ""}`;
+  const L = [];
+  switch (e.k) {
+    case "gps": L.push(`GPS ${e.on ? "started" : "stopped"}`); break;
+    case "shot": L.push(`SHOT ${pt}`, `  lat ${n3(e.lat, 9)}  lon ${n3(e.lon, 9)}  alt ${n3(e.alt)}  HI ${n3(e.hi)}`, `  ±H ${n3(e.h, 1)} m  ±V ${n3(e.v, 1)} m  ${e.n} fix${e.n === 1 ? "" : "es"}`, `  ${g(e.g)}`); break;
+    case "offset": L.push(`OFFSET ${pt}`, `  ${g(e.g)}`); break;
+    case "manual": L.push(`TYPED ${pt}`, `  ${g(e.g)}`); break;
+    case "import": L.push(`IMPORT ${e.n} point${e.n === 1 ? "" : "s"}`); break;
+    case "edit": L.push(`EDIT ${e.p}`, ...(e.ch || []).map(([k, a, b]) => `  ${k}: ${a === "" || a == null ? "—" : a} → ${b === "" || b == null ? "—" : b}`)); break;
+    case "del": L.push(`DELETE ${pt}`, `  ${g(e.g)}`); break;
+    case "attr": L.push(`ATTRIBUTES ${e.p}: ${attrTxt(e.a) || "none"}`); break;
+    case "cal": L.push(`CALIBRATE: ${e.m || ""}`, `  shift ΔN ${sg(e.cal.dn, 4)}  ΔE ${sg(e.cal.de, 4)}  ΔZ ${sg(e.cal.dz, 4)}`); break;
+    case "line": L.push(`LINE ${e.c} ${e.a}${e.n ? ` (${e.n} points)` : ""}`); break;
+    case "zone": L.push(`UTM ZONE set to ${e.z}`); break;
+    case "proj": L.push(`PROJECT ${e.a}: ${e.name}`); break;
+    default: L.push(String(e.k).toUpperCase());
+  }
+  if (e.off) L.push(`  offset from ${e.off.from}: ${offTxt(e.off)}`);
+  if (e.stk) L.push(`  staked ${e.stk.of}: ΔN ${sg(e.stk.dN, 3)}  ΔE ${sg(e.stk.dE, 3)}${isNum(e.stk.dZ) ? `  ΔZ ${sg(e.stk.dZ, 3)}` : ""}`);
+  if (e.a && typeof e.a === "object" && e.k !== "attr") L.push(`  ${attrTxt(e.a)}`);
+  return ts + "  " + L.join("\n");
 }
 
 const PALETTE = ["#e8590c", "#1c7ed6", "#d6336c", "#2f9e44", "#7048e8", "#f08c00", "#0b7285", "#9c36b5", "#c92a2a", "#5c940d", "#495057", "#1098ad"];
@@ -657,12 +823,13 @@ function gpsStart() {
   if (!window.isSecureContext) toast("Location only works when the app is opened from its https:// address.", 5000);
   G.err = ""; G.fix = null;
   G.watch = navigator.geolocation.watchPosition(onFix, onGpsErr, { enableHighAccuracy: true, maximumAge: 0, timeout: 30000 });
+  logEv("gps", { on: true });
   if (!P.points.length) setFollow(true);
   wakeOn(); updateGpsUi(); renderLineBox();
   return true;
 }
 function gpsStop() {
-  if (G.watch != null) navigator.geolocation.clearWatch(G.watch);
+  if (G.watch != null) { navigator.geolocation.clearWatch(G.watch); logEv("gps", { on: false }); }
   G.watch = null; G.fix = null; cancelAvg(); setAuto(false); wakeOff(); updateGpsUi(); updateReadout(); requestDraw();
 }
 function onGpsErr(e) {
@@ -721,11 +888,12 @@ function updateReadout() {
 
 /* ----- recording with averaging ----- */
 let A = null;
-function startRecord() {
+function startRecord(opts = {}) {
   if (A) { if (A.fixes.length) finishRecord(); else toast("Still waiting for a usable fix…"); return; }
   if (G.watch == null) { if (!gpsStart()) return; toast("Starting GPS. The point is saved as soon as a good fix arrives."); }
   const name = $("#ptName").value.trim() || suggestName();
-  A = { t0: Date.now(), dur: Number(S.avg) * 1000, fixes: [], rej: 0, name, code: P.code, desc: $("#ptDesc").value.trim() };
+  A = { t0: Date.now(), dur: Number(S.avg) * 1000, fixes: [], rej: 0, name, code: opts.code || P.code, desc: opts.desc ?? $("#ptDesc").value.trim(),
+    off: opts.stake ? null : pendingOff, stake: opts.stake || null };
   A.timer = setInterval(avgTick, 250);
   $("#avgBox").hidden = false;
   const f = G.fix;
@@ -777,28 +945,49 @@ function pointFromFixes(fixes, meta) {
 }
 function finishRecord() {
   if (!A || !A.fixes.length) return;
-  const pt = pointFromFixes(A.fixes, A);
+  const pt = pointFromFixes(A.fixes, A), off = A.off, stake = A.stake;
   cancelAvg();
+  if (off) { applyOffset(pt, off, { ue: pt.ue, un: pt.un, uz: pt.uz, lat: pt.lat, lon: pt.lon, name: "GPS" }); pendingOff = null; }
+  if (stake) {
+    const s = { ...stake };
+    if (s.line != null) { // line stakeout: compare with the nearest place on the line, where the point ended up
+      const ln = lineById(s.line), r = ln && lineStation(ln, pt.ue, pt.un);
+      if (r) Object.assign(s, { e: r.fe, n: r.fn, z: r.z, sta: r.sta, off: r.off, of: `${ln.code} line ${fsta(r.sta)}` });
+      delete s.line;
+    }
+    for (const k of ["e", "n", "z", "sta", "off"]) if (isNum(s[k])) s[k] = Math.round(s[k] * 1e4) / 1e4;
+    pt.stake = s;
+  }
+  const ask = !stake && S.askAttr && codeAttrs(pt.code).length > 0;
+  if (!ask) carryAttrs(pt);
   addPoint(pt);
+  if (stake) {
+    const s = pt.stake, dN = pt.un - s.n, dE = pt.ue - s.e, dZ = isNum(s.z) && isNum(pt.uz) ? pt.uz - s.z : null;
+    toast(`Staked ${s.of}: ΔN ${sg(dN, 3)} ΔE ${sg(dE, 3)}, ${Math.hypot(dN, dE).toFixed(3)} m off${dZ != null ? ` · ΔZ ${sg(dZ, 3)}` : ""}`, 6000);
+  }
+  if (ask) askAttrs(pt);
+  renderLineBox();
 }
 function autoLog(f) {
   if (f.acc > S.maxAcc) return;
   if (G.autoLast && Math.hypot(f.e - G.autoLast.e, f.n - G.autoLast.n) < S.autoDist) return;
   G.autoLast = { e: f.e, n: f.n };
-  addPoint(pointFromFixes([f], { name: $("#ptName").value.trim() || suggestName(), code: P.code, desc: $("#ptDesc").value.trim() }));
+  const pt = pointFromFixes([f], { name: $("#ptName").value.trim() || suggestName(), code: P.code, desc: $("#ptDesc").value.trim() });
+  carryAttrs(pt); addPoint(pt);
 }
 function addPoint(pt) {
   pt.id = ++P.seq;
   const dup = P.points.some((p) => p.name === pt.name);
   compact(pt);
   P.points.push(pt);
-  if (pt.src === "gps" && P.join) joinPoint(pt);
+  if ((pt.src === "gps" || pt.src === "offset") && P.join && !pt.stake) joinPoint(pt);
+  logEv(pt.src === "gps" ? "shot" : pt.src, shotLog(pt));
   rev++; saveNow(); requestDraw();
   $("#ptName").value = nextName(pt.name);
   renderLineBox(); renderCounts(); renderChips(); if (activeView === "vPoints") renderPoints();
   if (pt.src === "gps") {
     beep();
-    toast(`Saved ${pt.name} · ${pt.code} · ±${pt.hAcc.toFixed(1)} m${pt.nfix > 1 ? ` · ${pt.nfix} fixes` : ""}${dup ? ` · name ${pt.name} was already used` : ""}`, dup ? 4500 : 2800);
+    toast(`Saved ${pt.name} · ${pt.code} · ±${pt.hAcc.toFixed(1)} m${pt.nfix > 1 ? ` · ${pt.nfix} fixes` : ""}${pt.off ? " · offset" : ""}${dup ? ` · name ${pt.name} was already used` : ""}`, dup ? 4500 : 2800);
   } else if (dup) toast(`Point name ${pt.name} is used twice`);
 }
 // Round stored numbers (0.1 mm, 1e-9°) so projects stay small in the phone's ~5 MB web storage.
@@ -807,6 +996,8 @@ function compact(pt) {
   for (const k of ["ue", "un", "uz", "alt", "hi"]) pt[k] = r(pt[k], 1e4);
   for (const k of ["lat", "lon"]) pt[k] = r(pt[k], 1e9);
   for (const k of ["hAcc", "vAcc", "sdH", "sdV"]) pt[k] = r(pt[k], 1e3);
+  if (pt.occ) { for (const k of ["ue", "un", "uz"]) pt.occ[k] = r(pt.occ[k], 1e4); for (const k of ["lat", "lon"]) pt.occ[k] = r(pt.occ[k], 1e9); }
+  if (pt.off) for (const k of ["d", "r", "f", "dz"]) pt.off[k] = r(pt.off[k], 1e4);
   return pt;
 }
 function joinPoint(pt) {
@@ -820,11 +1011,13 @@ function endLine(code, close) {
   if (ln) {
     if (close && ln.pts.length >= 3) ln.closed = true;
     if (ln.pts.length < 2) P.lines = P.lines.filter((l) => l !== ln);
+    else logEv("line", { c: code, a: close && ln.closed ? "closed" : "ended", n: ln.pts.length });
     toast(close ? `${code} shape closed` : `${code} line ended`);
   }
   touch(false); renderLineBox();
 }
 function removePoint(id) {
+  const old = pById(id); if (old) logEv("del", { p: old.name, c: old.code, g: g3(old) });
   P.points = P.points.filter((p) => p.id !== id);
   for (const ln of P.lines) ln.pts = ln.pts.filter((x) => x !== id);
   const open = new Set(Object.values(P.open));
@@ -838,6 +1031,156 @@ function removePoint(id) {
 function setAuto(on) {
   autoOn = on; G.autoLast = null;
   $("#autoBtn").setAttribute("aria-pressed", on); renderLineBox();
+}
+
+/* ----- offset shots ----- */
+let pendingOff = null; // offset applied to the next GPS shot
+// Azimuth from "123.5", "123 30 15", "123°30'15\"", "123-30-15", "N 45 30 E" or "N45E". null = empty, NaN = not understood.
+function parseAz(str) {
+  const s = String(str ?? "").trim().toUpperCase().replace(/[°º˚'′’"″”]/g, " ").replace(/(\d)-(?=\d)/g, "$1 ").replace(/,/g, ".").trim();
+  if (!s) return null;
+  const q = /^([NS])\s*(.*?)\s*([EW])$/.exec(s);
+  const parts = (q ? q[2] : s).split(/\s+/).filter(Boolean).map(Number);
+  if (!parts.length || parts.length > 3 || parts.some((v) => !Number.isFinite(v) || v < 0)) return NaN;
+  if (parts.length > 1 && (parts[1] >= 60 || (parts[2] || 0) >= 60)) return NaN;
+  let a = parts[0] + (parts[1] || 0) / 60 + (parts[2] || 0) / 3600;
+  if (q) { if (a > 90) return NaN; a = q[1] === "N" ? (q[3] === "E" ? a : 360 - a) : (q[3] === "E" ? 180 - a : 180 + a); }
+  else if (a > 360) return NaN;
+  return ((a % 360) + 360) % 360;
+}
+// Grid north differs from true north by the meridian convergence; the compass reads magnetic north.
+const convergence = (lat, lon) => (P.zone ? Math.atan(Math.tan((lon - lon0Of(P.zone)) * D2R) * Math.sin(lat * D2R)) * R2D : 0);
+function gridHeading() {
+  if (compassH == null) return null;
+  const f = G.fix, c = f ? convergence(f.lat, f.lon) : 0;
+  return (((compassH + (Number(S.decl) || 0) - c) % 360) + 360) % 360;
+}
+function offsetTarget(st, o) {
+  const a = o.az * D2R, s = Math.sin(a), c = Math.cos(a);
+  const de = o.m === "db" ? o.d * s : o.f * s + o.r * c, dn = o.m === "db" ? o.d * c : o.f * c - o.r * s;
+  return { ue: st.ue + de, un: st.un + dn, uz: isNum(st.uz) ? st.uz + (o.dz || 0) : null };
+}
+function applyOffset(pt, o, st) {
+  const off = { m: o.m, dz: o.dz || 0, from: st.name || "GPS" };
+  if (o.m === "db") off.d = o.d; else { off.r = o.r; off.f = o.f; }
+  let az = o.az;
+  if (o.toward != null) { const tp = pById(o.toward); if (tp) { az = azOf(tp.ue - st.ue, tp.un - st.un); off.tw = tp.name; } }
+  off.az = Math.round(az * 1e6) / 1e6;
+  const t = offsetTarget(st, off);
+  pt.occ = { ue: st.ue, un: st.un, uz: st.uz, lat: st.lat, lon: st.lon };
+  pt.off = off; pt.ue = t.ue; pt.un = t.un; pt.uz = t.uz;
+  if (P.zone) { const ll = fromUTM(t.ue, t.un, P.zone, P.south); pt.lat = ll.lat; pt.lon = ll.lon; }
+  return pt;
+}
+function offTxt(o) {
+  const dir = o.tw ? (isNum(o.az) ? `${dms(o.az)} toward ${o.tw}` : `toward ${o.tw}`) : dms(o.az);
+  const main = o.m === "db" ? `${(+o.d).toFixed(2)} m at ${dir}` : `${o.r >= 0 ? "right" : "left"} ${Math.abs(o.r || 0).toFixed(2)}, ${o.f >= 0 ? "forward" : "back"} ${Math.abs(o.f || 0).toFixed(2)} m facing ${dir}`;
+  return main + (o.dz ? ` · ΔZ ${sg(o.dz, 2)}` : "");
+}
+
+/* ----- attributes per code ----- */
+const codeAttrs = (code) => (codeInfo(code)?.attrs || []).filter((a) => a && a.name);
+const attrTxt = (a) => Object.entries(a || {}).map(([k, v]) => `${k} ${v}`).join(" · ");
+function attrFieldsHtml(code, vals, pre) {
+  return codeAttrs(code).map((a, i) => {
+    const v = vals && vals[a.name] != null ? vals[a.name] : "", id = `${pre}${i}`;
+    const list = a.type === "list" && a.options.length ? `<datalist id="${id}l">${a.options.map((o) => `<option value="${esc(o)}">`).join("")}</datalist>` : "";
+    return `<label>${esc(a.name)}${a.unit ? ` (${esc(a.unit)})` : ""}<input data-attr="${esc(a.name)}" data-ty="${a.type}" value="${esc(v)}" autocomplete="off" maxlength="80"${a.type === "number" ? ' inputmode="decimal"' : ""}${list ? ` list="${id}l"` : ""}>${list}</label>`;
+  }).join("");
+}
+function readAttrs(root) {
+  const vals = {}; let bad = "";
+  for (const el of root.querySelectorAll("[data-attr]")) {
+    const s = el.value.trim(); if (!s) continue;
+    if (el.dataset.ty === "number") { const n = num(s); if (!isNum(n)) { bad = bad || el.dataset.attr; continue; } vals[el.dataset.attr] = n; }
+    else vals[el.dataset.attr] = s.slice(0, 80);
+  }
+  return { vals, bad };
+}
+function carryAttrs(pt) { const la = P.lastAttrs[pt.code]; if (la && codeAttrs(pt.code).length) pt.attrs = { ...la }; }
+let attrPt = null;
+function askAttrs(pt) {
+  if (document.querySelector("dialog[open]")) { carryAttrs(pt); return; }
+  attrPt = pt;
+  const ci = codeInfo(pt.code);
+  $("#attrTitle").textContent = `${pt.name} · ${pt.code}${ci && ci.desc ? " · " + ci.desc : ""}`;
+  $("#attrFields").innerHTML = attrFieldsHtml(pt.code, P.lastAttrs[pt.code], "af");
+  $("#attrNote").textContent = P.lastAttrs[pt.code] ? "Filled in from the last point with this code. Change what differs." : "Fill in what you know; leave the rest empty. The next shot with this code starts from these values.";
+  $("#attrDlg").showModal();
+}
+function setAttrs(p, vals) {
+  const has = Object.keys(vals).length > 0;
+  if (has) { p.attrs = vals; P.lastAttrs[p.code] = vals; } else delete p.attrs;
+  logEv("attr", { p: p.name, a: vals }); touch(false); renderCard(); if (activeView === "vPoints") renderPoints();
+}
+
+/* ----- stakeout ----- */
+function fsta(s) {
+  const neg = s < 0; s = Math.abs(s);
+  let k = Math.floor(s / 1000), m = s - k * 1000; if (+m.toFixed(3) >= 1000) { k++; m = 0; }
+  return `${neg ? "−" : ""}${k}+${m.toFixed(3).padStart(7, "0")}`;
+}
+function parseSta(str) {
+  const parts = String(str ?? "").trim().split(/\s*[,;]\s*|\s+/).filter(Boolean);
+  const st = (t) => { const m = /^([−-]?)(\d+)\+(\d+(?:\.\d*)?)$/.exec(t || ""); return m ? (m[1] ? -1 : 1) * (Number(m[2]) * 1000 + Number(m[3])) : num(t); };
+  const sta = st(parts[0]), off = parts.length > 1 ? num(parts[1]) : 0;
+  return isNum(sta) && isNum(off) ? { sta, off } : null;
+}
+function lineSegs(ln) {
+  const pts = ln.pts.map(pById).filter(Boolean); if (ln.closed && pts.length > 2) pts.push(pts[0]);
+  const segs = []; let s0 = 0;
+  for (let i = 1; i < pts.length; i++) { const a = pts[i - 1], b = pts[i], L = Math.hypot(b.ue - a.ue, b.un - a.un); if (L > 1e-6) { segs.push({ a, b, L, s0 }); s0 += L; } }
+  return segs;
+}
+// Station along the line and offset (right +) of a place; the end segments extend beyond the line's ends.
+function lineStation(ln, e, n) {
+  const segs = lineSegs(ln); if (!segs.length) return null;
+  let best = null;
+  segs.forEach((g, i) => {
+    const dx = g.b.ue - g.a.ue, dy = g.b.un - g.a.un;
+    const t = ((e - g.a.ue) * dx + (n - g.a.un) * dy) / (g.L * g.L);
+    const tc = clamp(t, i === 0 && !ln.closed ? -Infinity : 0, i === segs.length - 1 && !ln.closed ? Infinity : 1);
+    const fe = g.a.ue + tc * dx, fn = g.a.un + tc * dy, dist = Math.hypot(e - fe, n - fn);
+    if (best && dist >= best.dist - 1e-9) return;
+    const cross = dx * (n - g.a.un) - dy * (e - g.a.ue), za = g.a.uz, zb = g.b.uz;
+    best = { dist, sta: g.s0 + tc * g.L, off: (cross > 0 ? -1 : 1) * dist, fe, fn, ext: tc < 0 || tc > 1,
+      z: isNum(za) && isNum(zb) ? za + clamp(tc, 0, 1) * (zb - za) : null };
+  });
+  return best;
+}
+function pointAtStation(ln, sta, off) {
+  const segs = lineSegs(ln); if (!segs.length) return null;
+  const g = sta < 0 ? segs[0] : segs.find((q) => sta <= q.s0 + q.L) || segs[segs.length - 1];
+  const ux = (g.b.ue - g.a.ue) / g.L, uy = (g.b.un - g.a.un) / g.L, along = sta - g.s0, t = along / g.L;
+  const za = g.a.uz, zb = g.b.uz;
+  return { e: g.a.ue + along * ux + off * uy, n: g.a.un + along * uy - off * ux, z: isNum(za) && isNum(zb) ? za + clamp(t, 0, 1) * (zb - za) : null };
+}
+function stakeList() {
+  const imp = P.points.filter((p) => p.src === "import");
+  return imp.length ? imp : P.points.filter((p) => p.code !== "STK" && !p.stake);
+}
+function stakeTarget(c) {
+  if (!c) return null;
+  if (c.tgt) return c.tgt;
+  const p = pById(c.id); return p ? { e: p.ue, n: p.un, z: p.uz, label: p.name, code: p.code } : null;
+}
+function startStake(id) { if (G.watch == null) gpsStart(); showCard({ type: "stake", id }); sel = { type: "point", id }; requestDraw(); }
+function showStation(ln, sta, off) {
+  const p = pointAtStation(ln, sta, off); if (!p) { toast("That line is too short"); return; }
+  if (G.watch == null) gpsStart();
+  const label = `${ln.code} ${fsta(sta)}${off ? (off > 0 ? " R " : " L ") + Math.abs(off).toFixed(2) : ""}`;
+  showCard({ type: "stake", line: ln.id, sta, off, tgt: { e: p.e, n: p.n, z: p.z, label, code: ln.code } }); sel = null; requestDraw();
+}
+function storeStaked() {
+  if (A) { toast("Already recording a point"); return; }
+  let stake;
+  if (card.type === "sline") { const ln = lineById(card.id); if (!ln) return; stake = { of: `${ln.code} line`, line: ln.id }; }
+  else { const t = stakeTarget(card); if (!t) return; stake = { of: t.label, e: t.e, n: t.n, z: isNum(t.z) ? t.z : null }; if (card.tgt) Object.assign(stake, { sta: card.sta, off: card.off }); }
+  startRecord({ code: "STK", desc: `Staked ${stake.of}`.slice(0, 80), stake });
+}
+function goText(de, dn, h) {
+  if (h != null) { const a = h * D2R, fw = de * Math.sin(a) + dn * Math.cos(a), rt = de * Math.cos(a) - dn * Math.sin(a); return `${fw >= 0 ? "Forward" : "Back"} ${Math.abs(fw).toFixed(2)} · ${rt >= 0 ? "Right" : "Left"} ${Math.abs(rt).toFixed(2)}`; }
+  return `${dn >= 0 ? "North" : "South"} ${Math.abs(dn).toFixed(2)} · ${de >= 0 ? "East" : "West"} ${Math.abs(de).toFixed(2)}`;
 }
 
 /* ----- feedback ----- */
@@ -1056,7 +1399,17 @@ function drawPoints() {
     if (isCtrl(p.code)) tri(x, y, 7.5); else { ctx.beginPath(); ctx.arc(x, y, 4.6, 0, 7); }
     ctx.fillStyle = col; ctx.fill(); ctx.strokeStyle = "#fff"; ctx.lineWidth = 1.8; ctx.stroke();
   }
-  if (sel && sel.type === "point") { const p = pById(sel.id); if (p) { ctx.beginPath(); ctx.arc(sx(p.ue), sy(p.un), 11, 0, 7); ctx.strokeStyle = T.accent; ctx.lineWidth = 3; ctx.stroke(); } }
+  if (sel && sel.type === "point") {
+    const p = pById(sel.id);
+    if (p) {
+      ctx.beginPath(); ctx.arc(sx(p.ue), sy(p.un), 11, 0, 7); ctx.strokeStyle = T.accent; ctx.lineWidth = 3; ctx.stroke();
+      if (p.occ) { // offset: where it was measured from
+        const ox = sx(p.occ.ue), oy = sy(p.occ.un);
+        ctx.setLineDash([3, 4]); ctx.beginPath(); ctx.moveTo(ox, oy); ctx.lineTo(sx(p.ue), sy(p.un)); ctx.lineWidth = 1.8; ctx.stroke(); ctx.setLineDash([]);
+        ctx.beginPath(); ctx.arc(ox, oy, 4, 0, 7); ctx.stroke();
+      }
+    }
+  }
   if (S.labels && vis.length <= 600) drawLabels(vis);
 }
 // Name above, elevation below, to the right of the symbol; flipped to the left or skipped when it would overlap another label or symbol.
@@ -1096,9 +1449,18 @@ function drawOverlays() {
     for (const m of [a, b]) if (m) { ctx.beginPath(); ctx.arc(sx(m.e), sy(m.n), 5, 0, 7); ctx.fill(); }
     if (b) { ctx.setLineDash([7, 5]); ctx.beginPath(); ctx.moveTo(sx(a.e), sy(a.n)); ctx.lineTo(sx(b.e), sy(b.n)); ctx.strokeStyle = T.accent; ctx.lineWidth = 2.5; ctx.stroke(); ctx.setLineDash([]); }
   }
-  if (card && card.type === "nav" && G.fix && G.watch != null) {
-    const p = pById(card.id);
-    if (p) { ctx.setLineDash([4, 6]); ctx.beginPath(); ctx.moveTo(sx(G.fix.e), sy(G.fix.n)); ctx.lineTo(sx(p.ue), sy(p.un)); ctx.strokeStyle = T.bad; ctx.lineWidth = 2.5; ctx.stroke(); ctx.setLineDash([]); }
+  if (card && (card.type === "stake" || card.type === "sline")) {
+    const f = G.watch != null ? G.fix : null, lnId = card.type === "sline" ? card.id : card.line, ln = lnId != null ? lineById(lnId) : null;
+    if (ln) { const pts = ln.pts.map(pById).filter(Boolean); if (pts.length > 1) { pathPts(pts, ln.closed); ctx.strokeStyle = T.bad; ctx.globalAlpha = 0.3; ctx.lineWidth = 10; ctx.stroke(); ctx.globalAlpha = 1; } }
+    let t = card.type === "stake" ? stakeTarget(card) : null;
+    if (card.type === "sline" && ln && f) { const r = lineStation(ln, f.e, f.n); if (r) t = { e: r.fe, n: r.fn }; }
+    if (t) {
+      const x = sx(t.e), y = sy(t.n), r = Math.max(S.stakeTol * view.s, 7);
+      ctx.strokeStyle = T.bad; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(x - r - 7, y); ctx.lineTo(x + r + 7, y); ctx.moveTo(x, y - r - 7); ctx.lineTo(x, y + r + 7); ctx.stroke();
+      if (f) { ctx.setLineDash([4, 6]); ctx.beginPath(); ctx.moveTo(sx(f.e), sy(f.n)); ctx.lineTo(x, y); ctx.lineWidth = 2.5; ctx.stroke(); ctx.setLineDash([]); }
+    }
   }
 }
 function drawLive() {
@@ -1106,8 +1468,9 @@ function drawLive() {
   const x = sx(f.e), y = sy(f.n), stale = Date.now() - f.rt > 6000, r = f.acc * view.s;
   const blue = stale ? "120,120,120" : "25,118,210";
   if (r > 4) { ctx.beginPath(); ctx.arc(x, y, Math.min(r, 5000), 0, 7); ctx.fillStyle = `rgba(${blue},.13)`; ctx.fill(); ctx.strokeStyle = `rgba(${blue},.55)`; ctx.lineWidth = 1; ctx.stroke(); }
-  if (compassH != null) {
-    const a = compassH * D2R, ux = Math.sin(a), uy = -Math.cos(a);
+  const gh = gridHeading();
+  if (gh != null) {
+    const a = gh * D2R, ux = Math.sin(a), uy = -Math.cos(a);
     const g = ctx.createRadialGradient(x, y, 4, x, y, 42); g.addColorStop(0, `rgba(${blue},.55)`); g.addColorStop(1, `rgba(${blue},0)`);
     ctx.beginPath(); ctx.moveTo(x, y); ctx.arc(x, y, 42, a - Math.PI / 2 - 0.45, a - Math.PI / 2 + 0.45); ctx.closePath(); ctx.fillStyle = g; ctx.fill(); void ux; void uy;
   }
@@ -1267,7 +1630,7 @@ function onTap(x, y) {
   const p = hitPoint(x, y, 24), dp = hitD, l = hitLine(x, y, 12), dl = hitD;
   if (p && (!l || dp <= 8 || dp < dl + 4)) { sel = { type: "point", id: p.id }; showCard({ type: "point", id: p.id }); }
   else if (l) { sel = { type: "line", id: l.id }; showCard({ type: "line", id: l.id }); }
-  else { sel = null; if (card && card.type !== "nav") hideCard(); }
+  else { sel = null; if (card && card.type !== "stake" && card.type !== "sline") hideCard(); }
   requestDraw();
 }
 
@@ -1320,16 +1683,16 @@ function renderCard() {
   const x = `<button class="x" data-act="close" aria-label="Close">×</button>`;
   if (card.type === "point") {
     const p = pById(card.id); if (!p) { hideCard(); return; }
+    const srcTxt = p.src === "gps" ? `<span>±H <b>${fx(p.hAcc, 1)}</b>${p.nfix > 1 ? ` · ${p.nfix} fixes` : ""}</span>` : `<span>${{ import: "imported", offset: "offset from a point" }[p.src] || "typed in"}</span>`;
     h = `<div class="ch"><b>${esc(p.name)}</b><span class="code" style="--c:${codeColor(p.code)}">${esc(p.code)}</span><span class="ds">${esc(p.desc || "")}</span>${x}</div>
-      <div class="cg"><span>N <b>${fx(gN(p))}</b></span><span>E <b>${fx(gE(p))}</b></span><span>Z <b>${fx(gZ(p))}</b></span>
-      ${p.src === "gps" ? `<span>±H <b>${fx(p.hAcc, 1)}</b>${p.nfix > 1 ? ` · ${p.nfix} fixes` : ""}</span>` : `<span>${p.src === "import" ? "imported" : "typed in"}</span>`}</div>
-      <div class="cb"><button class="btn sm primary" data-act="nav">Go to</button><button class="btn sm" data-act="edit">Edit</button><button class="btn sm" data-act="from">Measure from here</button></div>`;
+      <div class="cg"><span>N <b>${fx(gN(p))}</b></span><span>E <b>${fx(gE(p))}</b></span><span>Z <b>${fx(gZ(p))}</b></span>${srcTxt}</div>${ptExtras(p)}
+      <div class="cb"><button class="btn sm primary" data-act="stake">Stake</button><button class="btn sm" data-act="edit">Edit</button><button class="btn sm" data-act="from">Measure from here</button></div>`;
   } else if (card.type === "line") {
     const ln = lineById(card.id); if (!ln) { hideCard(); return; }
     const st = lineStats(ln);
     h = `<div class="ch"><b>Line</b><span class="code" style="--c:${codeColor(ln.code)}">${esc(ln.code)}</span><span class="ds">${st.n} points${ln.closed ? " · closed" : ""}</span>${x}</div>
       <div class="cg">${ln.closed ? `<span>Area <b>${farea(st.area)}</b></span><span>Perimeter <b>${fdist(st.len)}</b></span>` : `<span>Length <b>${fdist(st.len)}</b></span>`}</div>
-      <div class="cb"><button class="btn sm" data-act="courses">Bearings &amp; distances</button><button class="btn sm" data-act="lclose">${ln.closed ? "Open shape" : "Close shape"}</button><button class="btn sm danger" data-act="ldel">Delete line</button></div>`;
+      <div class="cb"><button class="btn sm primary" data-act="sline">Stake line</button><button class="btn sm" data-act="courses">Bearings &amp; distances</button><button class="btn sm" data-act="lclose">${ln.closed ? "Open shape" : "Close shape"}</button><button class="btn sm danger" data-act="ldel">Delete line</button></div>`;
   } else if (card.type === "measure") {
     const a = meas.a, b = meas.b; if (!a || !b) { hideCard(); return; }
     const de = b.e - a.e, dn = b.n - a.n, hd = Math.hypot(de, dn), az = azOf(de, dn);
@@ -1338,35 +1701,72 @@ function renderCard() {
       <div class="cg"><span>Distance <b>${fdist(hd)}</b></span><span>Azimuth <b>${dms(az)}</b></span><span>Bearing <b>${quad(az)}</b></span>
       ${dz != null ? `<span>ΔZ <b>${sg(dz)}</b></span><span>Slope <b>${hd > 0.001 ? (dz / hd * 100).toFixed(1) + " %" : "—"}</b></span><span>Slope dist <b>${fdist(Math.hypot(hd, dz))}</b></span>` : ""}
       <span>ΔN <b>${sg(dn)}</b></span><span>ΔE <b>${sg(de)}</b></span></div>`;
-  } else if (card.type === "nav") {
-    const p = pById(card.id); if (!p) { hideCard(); return; }
-    h = `<div class="ch"><b>Go to ${esc(p.name)}</b><span class="code" style="--c:${codeColor(p.code)}">${esc(p.code)}</span>${x}</div>
+  } else if (card.type === "stake") {
+    const t = stakeTarget(card); if (!t) { hideCard(); return; }
+    const steps = card.tgt ? `<button class="btn sm" data-act="sta-">−${S.staStep} m</button><button class="btn sm" data-act="sta+">+${S.staStep} m</button>`
+      : `<button class="btn sm" data-act="prev" aria-label="Previous point">◀</button><button class="btn sm" data-act="next" aria-label="Next point">▶</button>`;
+    h = `<div class="ch"><b>Stake ${esc(t.label)}</b>${t.code ? `<span class="code" style="--c:${codeColor(t.code)}">${esc(t.code)}</span>` : ""}<span class="ds">${isNum(t.z) ? "design Z " + fx(t.z + P.cal.dz, 3) : ""}</span>${x}</div>
       <div class="nav"><div class="arrow" id="navArrow"><svg viewBox="0 0 40 40" aria-hidden="true"><path d="M20 2 L32 35 L20 27 L8 35 Z"/></svg></div>
-      <div class="navnums"><div class="big" id="navDist">—</div><div id="navBrg"></div><div id="navD"></div><div id="navZ"></div></div></div>
-      <div class="cb"><button class="btn sm" data-act="compass"${compassOn ? " hidden" : ""}>Use compass</button><span class="muted" id="navNote" style="font-size:12px"></span></div>`;
+      <div class="navnums"><div class="big" id="navDist">—</div><div class="guide" id="navGo"></div><div id="navBrg"></div><div id="navZ"></div></div></div>
+      <div class="cb">${steps}<button class="btn sm primary" data-act="storestake">Store staked</button><button class="btn sm" data-act="compass"${compassOn ? " hidden" : ""}>Use compass</button></div>
+      <div class="muted" id="navNote" style="font-size:12px"></div>`;
+  } else if (card.type === "sline") {
+    const ln = lineById(card.id); if (!ln) { hideCard(); return; }
+    h = `<div class="ch"><b>Stake line</b><span class="code" style="--c:${codeColor(ln.code)}">${esc(ln.code)}</span><span class="ds">${fdist(lineStats(ln).len)}${ln.closed ? " · closed" : ""}</span>${x}</div>
+      <div class="nav"><div class="arrow" id="navArrow"><svg viewBox="0 0 40 40" aria-hidden="true"><path d="M20 2 L32 35 L20 27 L8 35 Z"/></svg></div>
+      <div class="navnums"><div class="big" id="navDist">—</div><div class="guide" id="navGo"></div><div id="navBrg"></div><div id="navZ"></div></div></div>
+      <div class="cb"><button class="btn sm primary" data-act="gosta">Go to station…</button><button class="btn sm" data-act="storestake">Store staked</button><button class="btn sm" data-act="compass"${compassOn ? " hidden" : ""}>Use compass</button></div>
+      <div class="muted" id="navNote" style="font-size:12px"></div>`;
   } else if (card.type === "install") {
     h = `<div class="ch"><b>Install on your iPhone</b>${x}</div>
       <p class="muted" style="margin:0;font-size:13.5px">Tap <b>Share</b> → <b>Add to Home Screen</b>. The app then opens full screen, works without signal and Safari won't clear your points. Export a backup after each field day.</p>`;
   }
   el.innerHTML = h; el.hidden = false;
-  if (card.type === "nav") updateNav();
+  if (card.type === "stake" || card.type === "sline") updateNav();
+}
+function ptExtras(p) {
+  const r = [];
+  if (p.attrs && Object.keys(p.attrs).length) r.push(Object.entries(p.attrs).map(([k, v]) => `<span>${esc(k)} <b>${esc(v)}</b></span>`).join(""));
+  if (p.off) r.push(`<span>Offset from ${esc(p.off.from)}: <b>${esc(offTxt(p.off))}</b></span>`);
+  if (p.stake) r.push(`<span>Staked ${esc(p.stake.of)}: <b>ΔN ${sg(p.un - p.stake.n)} ΔE ${sg(p.ue - p.stake.e)}</b></span>`);
+  return r.length ? `<div class="attrs">${r.join("")}</div>` : "";
 }
 function updateNav() {
-  if (!card || card.type !== "nav") return;
-  const p = pById(card.id), f = G.watch != null ? G.fix : null;
-  const dEl = $("#navDist"); if (!p || !dEl) return;
-  if (!f) { dEl.textContent = G.watch == null ? "Start GPS" : "Waiting…"; dEl.classList.remove("here"); $("#navBrg").textContent = ""; $("#navD").textContent = ""; $("#navZ").textContent = ""; return; }
-  const de = p.ue - f.e, dn = p.un - f.n, d = Math.hypot(de, dn), az = azOf(de, dn);
-  const here = d <= Math.max(1, Math.min(f.acc, 3));
-  dEl.textContent = fdist(d); dEl.classList.toggle("here", here);
-  $("#navBrg").textContent = `${dms(az)} · ${quad(az)}`;
-  $("#navD").textContent = `ΔN ${sg(dn)}  ΔE ${sg(de)}`;
-  const zHere = f.alt == null ? null : f.alt - S.hi;
-  $("#navZ").textContent = isNum(p.uz) && zHere != null ? `ΔZ ${sg(p.uz - zHere, 2)} (target ${p.uz >= zHere ? "higher" : "lower"})` : "";
+  if (!card || (card.type !== "stake" && card.type !== "sline")) return;
+  const dEl = $("#navDist"); if (!dEl) return;
+  const f = G.watch != null ? G.fix : null;
+  const blank = (msg) => { dEl.textContent = msg; dEl.classList.remove("here"); for (const id of ["navGo", "navBrg", "navZ", "navNote"]) $("#" + id).textContent = ""; };
+  if (!f) { blank(G.watch == null ? "Start GPS" : "Waiting…"); return; }
+  const h = gridHeading(), zHere = f.alt == null ? null : f.alt - (Number(S.hi) || 0);
+  let de, dn, tz, d;
+  if (card.type === "stake") {
+    const t = stakeTarget(card); if (!t) return;
+    de = t.e - f.e; dn = t.n - f.n; tz = t.z; d = Math.hypot(de, dn);
+    dEl.textContent = fdist(d);
+    $("#navGo").textContent = goText(de, dn, h);
+    $("#navBrg").textContent = d > 0.005 ? `${dms(azOf(de, dn))} · ${quad(azOf(de, dn))}` : "";
+  } else {
+    const ln = lineById(card.id), r = ln && lineStation(ln, f.e, f.n); if (!r) { blank("Line too short"); return; }
+    de = r.fe - f.e; dn = r.fn - f.n; tz = r.z; d = Math.abs(r.off);
+    dEl.textContent = "Sta " + fsta(r.sta);
+    $("#navGo").textContent = d < 0.0005 ? "On the line" : `${d.toFixed(2)} m ${r.off > 0 ? "right" : "left"} of the line${r.ext ? " (past its end)" : ""}`;
+    $("#navBrg").textContent = d > 0.005 ? "To the line: " + goText(de, dn, h) : "";
+  }
+  const here = d <= S.stakeTol;
+  dEl.classList.toggle("here", here);
+  const zEl = $("#navZ");
+  if (isNum(tz) && zHere != null) {
+    const cf = tz - zHere;
+    const on = Math.abs(cf) < 0.005;
+    zEl.innerHTML = `<span class="cutfill ${on ? "" : cf > 0 ? "fill" : "cut"}">${on ? "ON GRADE" : `${cf > 0 ? "FILL" : "CUT"} ${Math.abs(cf).toFixed(2)} m`}</span> · design ${fx(tz + P.cal.dz, 2)} · ground ${fx(zHere + P.cal.dz, 2)}`;
+  } else zEl.textContent = isNum(tz) ? "" : "No design elevation";
   const arr = $("#navArrow"); arr.classList.toggle("here", here);
-  const rot = compassH != null ? az - compassH : az;
+  const rot = h != null ? azOf(de, dn) - h : azOf(de, dn);
   arr.firstElementChild.style.transform = `rotate(${rot.toFixed(1)}deg)`;
-  $("#navNote").textContent = here ? "You are on the point (within GPS accuracy)." : compassH != null ? "Arrow points the way to walk." : "Arrow is north-up. Turn on the compass for walking direction.";
+  $("#navNote").textContent = here ? `Within ${S.stakeTol} m. Set the stake, then Store staked to check it.` : h != null ? "Arrow points the way to walk." : "Arrow is north-up. Turn on the compass for a walking arrow.";
+  const was = !!card.inTol; // beep once on arrival; re-arm only after moving clearly away
+  if (here && !was) beep(1568, 0.14);
+  card.inTol = here ? true : d > S.stakeTol * 1.5 ? false : was;
 }
 function lineStats(ln) {
   const pts = ln.pts.map(pById).filter(Boolean), n = pts.length;
@@ -1392,12 +1792,26 @@ $("#card").addEventListener("click", (e) => {
   const b = e.target.closest("[data-act]"); if (!b || !card) return;
   const act = b.dataset.act;
   if (act === "close") { if (card.type === "install") { S.installSeen = true; saveSettings(); } if (card.type === "measure") meas = { a: null, b: null }; hideCard(); requestDraw(); return; }
-  if (act === "nav") { const id = card.id; if (G.watch == null) gpsStart(); showCard({ type: "nav", id }); sel = { type: "point", id }; requestDraw(); }
+  if (act === "stake") startStake(card.id);
+  else if (act === "prev" || act === "next") {
+    const L = stakeList(); if (!L.length) return;
+    let i = L.findIndex((p) => p.id === card.id);
+    i = i < 0 ? 0 : (i + (act === "next" ? 1 : -1) + L.length) % L.length;
+    startStake(L[i].id);
+  }
+  else if (act === "storestake") storeStaked();
+  else if (act === "sline") { const id = card.id; if (lineSegs(lineById(id)).length === 0) { toast("That line has no length"); return; } if (G.watch == null) gpsStart(); showCard({ type: "sline", id }); sel = { type: "line", id }; requestDraw(); }
+  else if (act === "gosta") {
+    const ln = lineById(card.id);
+    const r = parseSta(prompt(`Station and offset in metres (offset + right, − left), e.g. 40 or 40, -2.5 or 0+040. Line length ${lineStats(ln).len.toFixed(3)} m.`, "0") || "");
+    if (r) showStation(ln, r.sta, r.off); else toast("Type a station, e.g. 40 or 40, -2.5");
+  }
+  else if (act === "sta-" || act === "sta+") { const ln = lineById(card.line); if (ln) showStation(ln, card.sta + (act === "sta+" ? 1 : -1) * (Number(S.staStep) || 10), card.off); }
   else if (act === "edit") openPointDlg(pById(card.id));
   else if (act === "from") { const p = pById(card.id); hideCard(); setTool("measure"); meas = { a: { e: p.ue, n: p.un, z: p.uz, label: p.name }, b: null }; updateToolHint(); requestDraw(); }
   else if (act === "compass") { enableCompass().then(() => renderCard()); }
-  else if (act === "lclose") { const ln = lineById(card.id); if (ln.pts.length < 3) { toast("A shape needs at least 3 points"); return; } ln.closed = !ln.closed; touch(false); renderCard(); }
-  else if (act === "ldel") { if (confirm("Delete this line? The points stay.")) { const id = card.id; P.lines = P.lines.filter((l) => l.id !== id); for (const [k, v] of Object.entries(P.open)) if (v === id) delete P.open[k]; hideCard(); touch(false); renderLineBox(); } }
+  else if (act === "lclose") { const ln = lineById(card.id); if (ln.pts.length < 3) { toast("A shape needs at least 3 points"); return; } ln.closed = !ln.closed; logEv("line", { c: ln.code, a: ln.closed ? "closed" : "opened", n: ln.pts.length }); touch(false); renderCard(); }
+  else if (act === "ldel") { if (confirm("Delete this line? The points stay.")) { const id = card.id, dl = lineById(id); if (dl) logEv("line", { c: dl.code, a: "deleted", n: dl.pts.length }); P.lines = P.lines.filter((l) => l.id !== id); for (const [k, v] of Object.entries(P.open)) if (v === id) delete P.open[k]; hideCard(); touch(false); renderLineBox(); } }
   else if (act === "courses") showCourses(lineById(card.id));
 });
 function showCourses(ln) {
@@ -1509,16 +1923,34 @@ function renderLineBox() {
     if (others.length) parts.push(`<span>Also open: ${others.map((c) => `<b>${esc(c)}</b>`).join(", ")}</span>`);
   }
   if (autoOn) parts.push(`<span>Auto: a <b>${esc(P.code)}</b> point every <b>${S.autoDist} m</b> while you walk.</span>`);
+  if (pendingOff) parts.push(`<span>Next shot is an <b>offset</b>: ${esc(offTxt(pendingOff))}</span><button class="btn xs" data-act="clearoff">Clear offset</button>`);
   el.innerHTML = parts.join(""); el.hidden = !parts.length;
   $("#joinBtn").setAttribute("aria-pressed", !!P.join);
+  $("#offBtn").setAttribute("aria-pressed", !!pendingOff);
 }
 function renderCounts() {
   $("#ptCount").textContent = P.points.length ? String(P.points.length) : "";
   $("#projName").textContent = P.name;
 }
+let ptTab = "list";
+function setPtTab(t) {
+  ptTab = t;
+  $$("#ptTabs button").forEach((b) => b.setAttribute("aria-pressed", b.dataset.pt === t));
+  $("#ptListBox").hidden = t !== "list"; $("#logBox").hidden = t !== "log";
+  if (t === "log") renderLog(); else renderPoints();
+}
+function renderLog() {
+  const L = P.log;
+  $("#logSummary").textContent = L.length ? `${L.length} entr${L.length === 1 ? "y" : "ies"}, newest first${L.length >= LOG_MAX ? ` (only the last ${LOG_MAX} are kept)` : ""}. Export it under Project › Field book.` : "";
+  const rows = L.slice(-400).reverse();
+  $("#logList").innerHTML = rows.length ? rows.map((e) => { const t = esc(logText(e)).split("\n"); return `<div class="logrow"><b>${t[0]}</b>${t.length > 1 ? "\n" + t.slice(1).join("\n") : ""}</div>`; }).join("")
+    : `<div class="empty">Every shot, edit, deletion and calibration is written here as you work, with the raw GPS values.</div>`;
+}
+const accLbl = (p) => (p.stake ? "staked" : p.src === "gps" ? (p.off ? "off ±" : "±") + fx(p.hAcc, 1) : { import: "imp", offset: "offset" }[p.src] || "typed");
 function renderPoints() {
+  if (ptTab === "log") { renderLog(); return; }
   const q = $("#ptSearch").value.trim().toLowerCase();
-  const all = P.points.filter((p) => !q || `${p.name} ${p.code} ${p.desc || ""}`.toLowerCase().includes(q)).reverse();
+  const all = P.points.filter((p) => !q || `${p.name} ${p.code} ${p.desc || ""} ${attrTxt(p.attrs)}`.toLowerCase().includes(q)).reverse();
   const counts = {}; for (const p of P.points) counts[p.code] = (counts[p.code] || 0) + 1;
   $("#ptSummary").textContent = P.points.length
     ? `${P.points.length} points · ${P.lines.length} lines · ` + Object.entries(counts).map(([c, n]) => `${c} ${n}`).join(", ")
@@ -1526,8 +1958,8 @@ function renderPoints() {
   const list = all.slice(0, 600);
   $("#ptList").innerHTML = list.length ? list.map((p) => `<button class="prow2" data-id="${p.id}">
       <div class="l1"><b>${esc(p.name)}</b><span class="code" style="--c:${codeColor(p.code)}">${esc(p.code)}</span><span class="ds">${esc(p.desc || "")}</span>
-      <span class="acc">${p.src === "gps" ? "±" + fx(p.hAcc, 1) : p.src === "import" ? "imp" : "typed"}</span></div>
-      <div class="l2"><span>N <b>${fx(gN(p))}</b></span><span>E <b>${fx(gE(p))}</b></span><span>Z <b>${fx(gZ(p))}</b></span></div></button>`).join("") +
+      <span class="acc">${accLbl(p)}</span></div>
+      <div class="l2"><span>N <b>${fx(gN(p))}</b></span><span>E <b>${fx(gE(p))}</b></span><span>Z <b>${fx(gZ(p))}</b></span></div>${p.attrs ? `<div class="attrs">${esc(attrTxt(p.attrs))}</div>` : ""}</button>`).join("") +
       (all.length > list.length ? `<div class="empty">Showing the newest ${list.length} of ${all.length}. Search to find others.</div>` : "")
     : `<div class="empty">${P.points.length ? "No points match." : "No points yet. Go to Survey, start GPS and tap Record."}</div>`;
 }
@@ -1541,7 +1973,8 @@ function renderProject() {
   const mb = (used * 2) / 1048576; // UTF-16
   $("#pjStore").textContent = `${mb < 0.1 ? Math.max(1, Math.round(used * 2 / 1024)) + " KB" : mb.toFixed(1) + " MB"} of about 5 MB on this phone${mb > 3.5 ? ". Export and delete old projects." : ""}`;
   $("#pjStore").style.color = mb > 3.5 ? "var(--bad)" : "";
-  $("#codeList").innerHTML = S.codes.map((c, i) => `<div class="coderow"><input type="color" value="${c.color}" data-i="${i}" aria-label="Colour for ${esc(c.code)}"><b>${esc(c.code)}</b><span>${esc(c.desc || "")}</span><button data-del="${i}" aria-label="Remove ${esc(c.code)}">×</button></div>`).join("");
+  $("#codeList").innerHTML = S.codes.map((c, i) => { const n = (c.attrs || []).length; return `<div class="coderow"><input type="color" value="${c.color}" data-i="${i}" aria-label="Colour for ${esc(c.code)}"><button class="cedit" data-edit="${i}"><b>${esc(c.code)}</b><span>${esc(c.desc || "")}</span><small>${n ? n + " attribute" + (n === 1 ? "" : "s") : "Edit"}</small></button><button data-del="${i}" aria-label="Remove ${esc(c.code)}">×</button></div>`; }).join("");
+  $("#f2fCustom").hidden = S.f2f !== "custom";
   renderCounts();
 }
 
@@ -1559,6 +1992,7 @@ function openPointDlg(p) {
   f.pE.value = p ? gE(p).toFixed(4) : fr ? (fr.e + P.cal.de).toFixed(4) : "";
   f.pZ.value = p ? (gZ(p) == null ? "" : gZ(p).toFixed(3)) : "";
   f.psurf.checked = p ? !p.noSurf : true;
+  renderPtAttrs(f.pcode.value, p ? p.attrs : null);
   $("#ptDel").hidden = !p; $("#ptShow").hidden = !p;
   let info = "";
   if (p) {
@@ -1567,7 +2001,9 @@ function openPointDlg(p) {
     if (p.src === "gps") {
       lines.push(`GPS altitude ${fx(p.alt, 3)} m − phone height ${fx(p.hi, 2)} m`);
       lines.push(`±H ${fx(p.hAcc, 1)} m  ±V ${fx(p.vAcc, 1)} m  · ${p.nfix} fix${p.nfix === 1 ? "" : "es"}${p.sdH != null ? `  · spread H ${p.sdH.toFixed(2)} m` : ""}${p.sdV != null ? ` V ${p.sdV.toFixed(2)} m` : ""}`);
-    } else lines.push(p.src === "import" ? "Imported point" : "Typed-in point");
+    } else lines.push({ import: "Imported point", offset: "Offset point" }[p.src] || "Typed-in point");
+    if (p.off) lines.push(`Offset from ${p.off.from}: ${offTxt(p.off)}`);
+    if (p.stake) lines.push(`Staked ${p.stake.of}: ΔN ${sg(p.un - p.stake.n)} ΔE ${sg(p.ue - p.stake.e)}${isNum(p.stake.z) && isNum(p.uz) ? ` ΔZ ${sg(p.uz - p.stake.z)}` : ""}`);
     if (p.edited) lines.push("Coordinates edited by hand");
     lines.push(new Date(p.t).toLocaleString());
     info = lines.map(esc).join("<br>");
@@ -1575,6 +2011,14 @@ function openPointDlg(p) {
   $("#ptInfo").innerHTML = info;
   $("#ptDlg").showModal();
 }
+function renderPtAttrs(code, vals) {
+  code = String(code || "").trim().toUpperCase();
+  $("#ptAttrs").innerHTML = attrFieldsHtml(code, vals, "pa"); $("#ptAttrs").hidden = !codeAttrs(code).length;
+}
+$("#ptForm").elements.pcode.addEventListener("input", (e) => {
+  const cur = {}; for (const el of $$("#ptAttrs [data-attr]")) if (el.value.trim()) cur[el.dataset.attr] = el.value.trim();
+  renderPtAttrs(e.target.value, cur);
+});
 $("#ptForm").addEventListener("submit", (e) => {
   const act = e.submitter ? e.submitter.value : "save";
   const f = $("#ptForm").elements, p = dlgPoint;
@@ -1585,7 +2029,14 @@ $("#ptForm").addEventListener("submit", (e) => {
   if (!name) { e.preventDefault(); toast("Give the point a name"); return; }
   if (!isNum(N) || !isNum(E)) { e.preventDefault(); toast("Northing and easting must be numbers"); return; }
   if (Number.isNaN(Z)) { e.preventDefault(); toast("Elevation must be a number or empty"); return; }
+  const ra = readAttrs($("#ptAttrs"));
+  if (ra.bad) { e.preventDefault(); toast(`${ra.bad} must be a number`); return; }
   if (p) {
+    const b4 = { name: p.name, code: p.code, desc: p.desc || "", N: gN(p), E: gE(p), Z: gZ(p), attrs: attrTxt(p.attrs) };
+    const extra = {}; // keep attributes the code's template doesn't list (e.g. removed from it later)
+    if (code === p.code) for (const [k, v] of Object.entries(p.attrs || {})) if (!codeAttrs(code).some((a) => a.name === k)) extra[k] = v;
+    const av = { ...extra, ...ra.vals };
+    if (Object.keys(av).length) { p.attrs = av; if (Object.keys(ra.vals).length) P.lastAttrs[code] = ra.vals; } else delete p.attrs;
     p.name = name; p.code = code; p.desc = f.pdesc.value.trim(); p.noSurf = !f.psurf.checked;
     if (Math.abs(N - gN(p)) > 0.00005 || Math.abs(E - gE(p)) > 0.00005) {
       p.un = N - P.cal.dn; p.ue = E - P.cal.de; p.edited = true;
@@ -1594,9 +2045,15 @@ $("#ptForm").addEventListener("submit", (e) => {
     const zNow = gZ(p);
     if (Z == null) { if (zNow != null) { p.uz = null; p.edited = true; } }
     else if (zNow == null || Math.abs(Z - zNow) > 0.0005) { p.uz = Z - P.cal.dz; p.edited = true; }
+    const ch = [], f3 = (v) => (isNum(v) ? v.toFixed(3) : "");
+    for (const k of ["name", "code", "desc"]) if (b4[k] !== (p[k] || "")) ch.push([k, b4[k], p[k] || ""]);
+    for (const [k, v] of [["N", gN(p)], ["E", gE(p)], ["Z", gZ(p)]]) if (f3(b4[k]) !== f3(v)) ch.push([k, f3(b4[k]), f3(v)]);
+    if (b4.attrs !== attrTxt(p.attrs)) ch.push(["attributes", b4.attrs, attrTxt(p.attrs)]);
+    if (ch.length) logEv("edit", { p: p.name, ch });
     touch(); renderCard(); renderChips();
   } else {
     const pt = { name, code, desc: f.pdesc.value.trim(), ue: E - P.cal.de, un: N - P.cal.dn, uz: Z == null ? null : Z - P.cal.dz, t: Date.now(), src: "manual", noSurf: !f.psurf.checked };
+    if (Object.keys(ra.vals).length) pt.attrs = ra.vals;
     if (P.zone) { const ll = fromUTM(pt.ue, pt.un, P.zone, P.south); pt.lat = ll.lat; pt.lon = ll.lon; }
     addPoint(pt); toast(`Added ${name}`);
   }
@@ -1632,7 +2089,114 @@ $("#calForm").addEventListener("submit", (e) => {
     P.cal = { dn: dN || 0, de: dE || 0, dz: dZ || 0 }; afterCal("Shift applied");
   }
 });
-function afterCal(msg) { rev++; saveNow(); renderProject(); renderCard(); updateReadout(); requestDraw(); toast(msg); }
+function afterCal(msg) { logEv("cal", { m: msg, cal: { ...P.cal } }); rev++; saveNow(); renderProject(); renderCard(); updateReadout(); requestDraw(); toast(msg); }
+
+$("#attrForm").addEventListener("submit", (e) => {
+  const act = e.submitter ? e.submitter.value : "save", p = attrPt;
+  if (!p) return;
+  if (act === "skip") { attrPt = null; return; }
+  const r = readAttrs($("#attrFields"));
+  if (r.bad) { e.preventDefault(); toast(`${r.bad} must be a number`); return; }
+  attrPt = null; setAttrs(p, r.vals); toast(Object.keys(r.vals).length ? `${p.name}: ${attrTxt(r.vals)}` : `${p.name}: no attributes`);
+});
+$("#attrDlg").addEventListener("cancel", () => { attrPt = null; });
+
+let codeEditI = -1;
+const exPh = (t) => (t === "list" ? "Choices, separated by commas" : "Unit, e.g. m or cm (optional)");
+const attrRowHtml = (a = {}) => `<div class="attrrow"><input data-k="name" placeholder="Name, e.g. Species" value="${esc(a.name || "")}" autocomplete="off" maxlength="30">` +
+  `<select data-k="type" aria-label="Type">${[["text", "Text"], ["number", "Number"], ["list", "List"]].map(([v, l]) => `<option value="${v}"${(a.type || "text") === v ? " selected" : ""}>${l}</option>`).join("")}</select>` +
+  `<button type="button" data-rm aria-label="Remove attribute">×</button>` +
+  `<input class="ex" data-k="ex" placeholder="${exPh(a.type)}" value="${esc(a.type === "list" ? (a.options || []).join(", ") : a.unit || "")}" autocomplete="off"></div>`;
+function openCodeDlg(i) {
+  const c = S.codes[i]; if (!c) return;
+  codeEditI = i;
+  const f = $("#codeForm").elements;
+  $("#codeDlgTitle").textContent = `Code ${c.code}`;
+  f.cdesc.value = c.desc || ""; f.ccolor.value = c.color || codeColor(c.code);
+  $("#attrRows").innerHTML = (c.attrs || []).map(attrRowHtml).join("");
+  $("#codeDlg").showModal();
+}
+$("#attrRows").addEventListener("click", (e) => { const b = e.target.closest("[data-rm]"); if (b) b.closest(".attrrow").remove(); });
+$("#attrRows").addEventListener("change", (e) => { if (e.target.dataset.k === "type") e.target.closest(".attrrow").querySelector('[data-k="ex"]').placeholder = exPh(e.target.value); });
+$("#addAttrRow").addEventListener("click", () => { $("#attrRows").insertAdjacentHTML("beforeend", attrRowHtml()); $("#attrRows .attrrow:last-child input").focus(); });
+$("#codeForm").addEventListener("submit", (e) => {
+  const act = e.submitter ? e.submitter.value : "save", c = S.codes[codeEditI], f = $("#codeForm").elements;
+  if (act !== "save" || !c) return;
+  const attrs = [];
+  for (const r of $$("#attrRows .attrrow")) {
+    const name = r.querySelector('[data-k="name"]').value.trim().slice(0, 30), type = r.querySelector('[data-k="type"]').value, ex = r.querySelector('[data-k="ex"]').value.trim();
+    if (!name) continue;
+    if (attrs.some((a) => a.name === name)) { e.preventDefault(); toast(`${name} is listed twice`); return; }
+    attrs.push(type === "list" ? { name, type, options: ex.split(",").map((s) => s.trim()).filter(Boolean), unit: "" } : { name, type, options: [], unit: ex.slice(0, 10) });
+  }
+  c.desc = f.cdesc.value.trim().slice(0, 60); c.color = f.ccolor.value; c.attrs = attrs;
+  saveSettings(); renderProject(); renderChips(); requestDraw(); toast(`${c.code} saved`);
+});
+
+function setOffMode(m) {
+  const f = $("#offForm").elements; f.om.value = m;
+  $$("#offMode button").forEach((b) => b.setAttribute("aria-pressed", b.dataset.m === m));
+  $("#offDB").hidden = m !== "db"; $("#offR").hidden = m !== "rf"; $("#offF").hidden = m !== "rf";
+  $("#oazLbl").textContent = m === "db" ? "Azimuth or bearing to the feature" : "Direction you are facing (azimuth or bearing)";
+}
+function offApplyLabel() { $("#offApply").textContent = $("#offForm").elements.ost.value === "gps" ? "Set for next shot" : "Save point"; }
+function openOffDlg() {
+  const f = $("#offForm").elements, o = pendingOff;
+  const opts = P.points.slice().reverse().map((p) => `<option value="${p.id}">${esc(p.name)} · ${esc(p.code)}${p.desc ? " · " + esc(p.desc) : ""}</option>`).join("");
+  f.ost.innerHTML = `<option value="gps">Where I stand (next GPS shot)</option>` + opts;
+  f.otoward.innerHTML = `<option value="">…or aim at a point</option>` + opts;
+  setOffMode(o ? o.m : f.om.value || "db");
+  f.od.value = o && o.m === "db" ? o.d : ""; f.oR.value = o && o.m === "rf" ? o.r : ""; f.oF.value = o && o.m === "rf" ? o.f : "";
+  f.oaz.value = o && o.toward == null && isNum(o.az) ? +o.az.toFixed(4) : ""; f.otoward.value = o && o.toward != null ? String(o.toward) : "";
+  f.odz.value = o && o.dz ? o.dz : "";
+  $("#offClear").hidden = !o; offApplyLabel();
+  $("#offDlg").showModal();
+}
+$("#offMode").addEventListener("click", (e) => { const b = e.target.closest("[data-m]"); if (b) setOffMode(b.dataset.m); });
+$("#offForm").elements.ost.addEventListener("change", offApplyLabel);
+$("#offForm").elements.oaz.addEventListener("input", () => { $("#offForm").elements.otoward.value = ""; });
+$("#offForm").elements.otoward.addEventListener("change", (e) => { if (e.target.value) $("#offForm").elements.oaz.value = ""; });
+$("#offCompass").addEventListener("click", async () => {
+  if (!compassOn) await enableCompass();
+  const fill = () => {
+    const h = gridHeading(); if (h == null) return false;
+    const f = $("#offForm").elements; f.oaz.value = h.toFixed(1); f.otoward.value = "";
+    $("#offNote").textContent = `Compass ${h.toFixed(1)}° (grid, after declination ${Number(S.decl) || 0}°). Hold the phone flat, pointing along the line, away from metal and cars.`;
+    return true;
+  };
+  if (!fill()) setTimeout(() => { if (!fill()) toast("No compass reading. Type the direction instead."); }, 800);
+});
+$("#offForm").addEventListener("submit", (e) => {
+  const act = e.submitter ? e.submitter.value : "apply", f = $("#offForm").elements;
+  const no = (m) => { e.preventDefault(); toast(m, 4000); };
+  if (act === "cancel") return;
+  if (act === "clear") { pendingOff = null; renderLineBox(); toast("Offset cleared"); return; }
+  const m = f.om.value, dz = num(f.odz.value), toward = f.otoward.value ? Number(f.otoward.value) : null;
+  if (Number.isNaN(dz)) return no("ΔZ must be a number or empty");
+  const o = { m, dz: dz || 0 };
+  if (m === "db") { o.d = num(f.od.value); if (!isNum(o.d) || o.d <= 0) return no("Type the horizontal distance to the feature"); }
+  else {
+    o.r = num(f.oR.value); o.f = num(f.oF.value);
+    if (Number.isNaN(o.r) || Number.isNaN(o.f)) return no("Right and forward must be numbers");
+    o.r = o.r || 0; o.f = o.f || 0; if (!o.r && !o.f) return no("Type right/left and/or forward/back");
+  }
+  if (toward != null) { const tp = pById(toward); if (!tp) return no("Pick a point to aim at"); o.toward = toward; o.tw = tp.name; }
+  else {
+    const az = parseAz(f.oaz.value);
+    if (az === null) return no(m === "db" ? "Type the direction to the feature, use the compass, or aim at a point" : "Type the direction you face, use the compass, or aim at a point");
+    if (!isNum(az)) return no("Direction not understood. Examples: 123.5 · 123 30 15 · N 45 30 E");
+    o.az = az;
+  }
+  if (f.ost.value === "gps") { pendingOff = o; renderLineBox(); toast(`Offset set: ${offTxt(o)}. Stand at the station and tap Record.`, 4000); return; }
+  const sp = pById(Number(f.ost.value)); if (!sp) return no("Pick the point you measured from");
+  if (toward === sp.id) return no("Aim at a different point than the one you measured from");
+  const pt = { name: $("#ptName").value.trim() || suggestName(), code: P.code, desc: $("#ptDesc").value.trim(), t: Date.now(), src: "offset" };
+  applyOffset(pt, o, { ue: sp.ue, un: sp.un, uz: sp.uz, lat: sp.lat, lon: sp.lon, name: sp.name });
+  const ask = S.askAttr && codeAttrs(pt.code).length > 0;
+  if (!ask) carryAttrs(pt);
+  addPoint(pt); toast(`Saved ${pt.name} · offset from ${sp.name}`);
+  if (ask) setTimeout(() => askAttrs(pt), 50); // after this dialog has closed
+});
 
 function openProjDlg() {
   index.sort((a, b) => (b.updated || 0) - (a.updated || 0));
@@ -1658,10 +2222,10 @@ function openProject(id) {
 }
 function createProject(name) {
   saveNow();
-  P = newProject(name); saveNow(); afterProjectChange(); toast(`Created ${name}`);
+  P = newProject(name); logEv("proj", { a: "created", name }); saveNow(); afterProjectChange(); toast(`Created ${name}`);
 }
 function afterProjectChange() {
-  rev++; cancelAvg(); setAuto(false); sel = null; card = null; $("#card").hidden = true; conn = []; meas = { a: null, b: null }; skHist = []; G.trail = [];
+  rev++; cancelAvg(); setAuto(false); pendingOff = null; sel = null; card = null; $("#card").hidden = true; conn = []; meas = { a: null, b: null }; skHist = []; G.trail = [];
   if (G.fix && G.watch != null) {
     if (!P.zone) { P.zone = zoneOf(G.fix.lat, G.fix.lon); P.south = G.fix.lat < 0; }
     const u = toUTM(G.fix.lat, G.fix.lon, P.zone, P.south); G.fix.e = u.e; G.fix.n = u.n;
@@ -1682,11 +2246,12 @@ function expPNEZD() {
   return P.points.map((p) => [p.name, f4(gN(p)), f4(gE(p)), f4(gZ(p)), [p.code, p.desc].filter(Boolean).join(" ").replace(/[,\r\n]/g, " ")].map(csvq).join(",")).join("\r\n") + "\r\n";
 }
 function expCSV() {
-  const head = ["Point", "Code", "Description", "Northing", "Easting", "Elevation", "Latitude", "Longitude", "GPS_Altitude", "Phone_Height", "H_Accuracy", "V_Accuracy", "H_Spread", "V_Spread", "Fixes", "UTM_Zone", "UTM_Northing", "UTM_Easting", "Source", "Time"];
+  const an = [...new Set(P.points.flatMap((p) => Object.keys(p.attrs || {})))];
+  const head = ["Point", "Code", "Description", "Northing", "Easting", "Elevation", "Latitude", "Longitude", "GPS_Altitude", "Phone_Height", "H_Accuracy", "V_Accuracy", "H_Spread", "V_Spread", "Fixes", "UTM_Zone", "UTM_Northing", "UTM_Easting", "Source", "Time", "Offset", ...an].map(csvq);
   const zone = P.zone ? P.zone + (P.south ? "S" : "N") : "";
   const rows = P.points.map((p) => { const ll = llOf(p); return [p.name, p.code, p.desc || "", f4(gN(p)), f4(gE(p)), f4(gZ(p)), ll ? ll.lat.toFixed(9) : "", ll ? ll.lon.toFixed(9) : "",
     f4(p.alt), f4(p.hi), isNum(p.hAcc) ? p.hAcc.toFixed(2) : "", isNum(p.vAcc) ? p.vAcc.toFixed(2) : "", isNum(p.sdH) ? p.sdH.toFixed(3) : "", isNum(p.sdV) ? p.sdV.toFixed(3) : "",
-    p.nfix || "", zone, f4(p.un), f4(p.ue), p.src, new Date(p.t).toISOString()].map(csvq).join(","); });
+    p.nfix || "", zone, f4(p.un), f4(p.ue), p.src, new Date(p.t).toISOString(), p.off ? `from ${p.off.from}: ${offTxt(p.off)}` : "", ...an.map((k) => (p.attrs && p.attrs[k] != null ? p.attrs[k] : ""))].map(csvq).join(","); });
   return [head.join(","), ...rows].join("\r\n") + "\r\n";
 }
 const ACI = [[1, 255, 0, 0], [30, 255, 127, 0], [40, 255, 191, 0], [2, 255, 255, 0], [70, 127, 255, 0], [3, 0, 255, 0], [110, 0, 255, 127], [4, 0, 255, 255], [150, 0, 127, 255], [5, 0, 0, 255], [190, 127, 0, 255], [6, 255, 0, 255], [230, 255, 0, 127], [8, 128, 128, 128], [9, 192, 192, 192], [94, 0, 127, 0], [14, 153, 0, 0]];
@@ -1740,7 +2305,7 @@ function kmlColor(hex, a = "ff") { if (!hex || hex[0] !== "#") return a + "fffff
 function expKML() {
   const codes = [...new Set([...P.points.map((p) => p.code), ...P.lines.map((l) => l.code)])];
   const styles = codes.map((c) => `<Style id="c_${layerOf(c)}"><IconStyle><color>${kmlColor(codeColor(c))}</color><scale>0.8</scale><Icon><href>http://maps.google.com/mapfiles/kml/shapes/placemark_circle.png</href></Icon></IconStyle><LabelStyle><scale>0.7</scale></LabelStyle><LineStyle><color>${kmlColor(codeColor(c))}</color><width>3</width></LineStyle><PolyStyle><color>${kmlColor(codeColor(c), "40")}</color></PolyStyle></Style>`).join("\n");
-  const pm = P.points.map((p) => { const ll = llOf(p); if (!ll) return ""; return `<Placemark><name>${xmlq(p.name)}</name><description>${xmlq(`${p.code}${p.desc ? " · " + p.desc : ""} · N ${f4(gN(p))} E ${f4(gE(p))} Z ${f4(gZ(p))}`)}</description><styleUrl>#c_${layerOf(p.code)}</styleUrl><Point><coordinates>${ll.lon.toFixed(9)},${ll.lat.toFixed(9)},0</coordinates></Point></Placemark>`; }).join("\n");
+  const pm = P.points.map((p) => { const ll = llOf(p); if (!ll) return ""; return `<Placemark><name>${xmlq(p.name)}</name><description>${xmlq(`${p.code}${p.desc ? " · " + p.desc : ""} · N ${f4(gN(p))} E ${f4(gE(p))} Z ${f4(gZ(p))}${p.attrs ? " · " + attrTxt(p.attrs) : ""}`)}</description><styleUrl>#c_${layerOf(p.code)}</styleUrl><Point><coordinates>${ll.lon.toFixed(9)},${ll.lat.toFixed(9)},0</coordinates></Point></Placemark>`; }).join("\n");
   const lm = P.lines.map((ln) => {
     const cs = ln.pts.map(pById).filter(Boolean).map(llOf).filter(Boolean); if (cs.length < 2) return "";
     if (ln.closed && cs.length > 2) cs.push(cs[0]);
@@ -1759,7 +2324,8 @@ function expGeoJSON() {
   for (const p of P.points) {
     const ll = llOf(p); if (!ll) continue;
     feats.push({ type: "Feature", geometry: { type: "Point", coordinates: isNum(gZ(p)) ? [+ll.lon.toFixed(9), +ll.lat.toFixed(9), +gZ(p).toFixed(4)] : [+ll.lon.toFixed(9), +ll.lat.toFixed(9)] },
-      properties: { name: p.name, code: p.code, desc: p.desc || "", northing: +f4(gN(p)), easting: +f4(gE(p)), elevation: isNum(gZ(p)) ? +f4(gZ(p)) : null, h_acc: isNum(p.hAcc) ? +p.hAcc.toFixed(2) : null, fixes: p.nfix || null, source: p.src, time: new Date(p.t).toISOString() } });
+      properties: Object.assign({ name: p.name, code: p.code, desc: p.desc || "", northing: +f4(gN(p)), easting: +f4(gE(p)), elevation: isNum(gZ(p)) ? +f4(gZ(p)) : null, h_acc: isNum(p.hAcc) ? +p.hAcc.toFixed(2) : null, fixes: p.nfix || null, source: p.src, time: new Date(p.t).toISOString() },
+        Object.fromEntries(Object.entries(p.attrs || {}).filter(([k]) => !["name", "code", "desc", "northing", "easting", "elevation", "h_acc", "fixes", "source", "time"].includes(k)))) });
   }
   for (const ln of P.lines) {
     const cs = ln.pts.map(pById).filter(Boolean).map(llOf).filter(Boolean).map((c) => [+c.lon.toFixed(9), +c.lat.toFixed(9)]); if (cs.length < 2) continue;
@@ -1767,6 +2333,52 @@ function expGeoJSON() {
     else feats.push({ type: "Feature", geometry: { type: "LineString", coordinates: cs }, properties: { code: ln.code, kind: "line", length_m: +lineStats(ln).len.toFixed(3) } });
   }
   return JSON.stringify({ type: "FeatureCollection", name: P.name, features: feats }, null, 1);
+}
+function f2fTokens() {
+  if (S.f2f === "carlson") return { b: "ST", e: "END", c: "CLO" };
+  if (S.f2f === "custom") { const t = (v, d) => String(v || "").trim().toUpperCase().replace(/[\s,]+/g, "") || d; return { b: t(S.f2fB, "B"), e: t(S.f2fE, "E"), c: t(S.f2fC, "CLS") }; }
+  return { b: "B", e: "E", c: "CLS" };
+}
+// PNEZD where D carries field-to-finish linework: figure name + begin/end/close codes.
+function expF2F() {
+  const tk = f2fTokens(), tags = new Map(), warn = [], order = new Map(P.points.map((p, i) => [p.id, i])), byCode = new Map();
+  const tag = (id, s) => { if (!tags.has(id)) tags.set(id, []); tags.get(id).push(s); };
+  for (const ln of P.lines) {
+    let ids = ln.pts.filter((id) => pById(id)), closed = ln.closed;
+    if (ids.length > 2 && ids[0] === ids[ids.length - 1]) { ids = ids.slice(0, -1); closed = true; }
+    if (ids.length < 2) continue;
+    if (!byCode.has(ln.code)) byCode.set(ln.code, []);
+    byCode.get(ln.code).push({ ids, closed });
+  }
+  for (const [code, lns] of byCode) {
+    const onLines = new Set(lns.flatMap((x) => x.ids));
+    const plain = lns.length === 1 && P.points.every((p) => p.code !== code || onLines.has(p.id));
+    const base = code.replace(/[\s,]+/g, "_");
+    lns.forEach(({ ids, closed }, k) => {
+      const fig = plain ? base : base + (k + 1);
+      ids.forEach((id, i) => tag(id, i === 0 ? `${fig} ${tk.b}` : i === ids.length - 1 ? `${fig} ${closed ? tk.c : tk.e}` : fig));
+      for (let i = 1; i < ids.length; i++) if (order.get(ids[i]) < order.get(ids[i - 1])) { warn.push(`${fig}: ${pById(ids[i - 1]).name} → ${pById(ids[i]).name} joins points out of recording order. Field-to-finish connects in point order, so check that figure.`); break; }
+      if (new Set(ids).size !== ids.length) warn.push(`${fig} uses the same point twice; field-to-finish may draw it differently.`);
+    });
+  }
+  const csv = P.points.map((p) => [p.name, f4(gN(p)), f4(gE(p)), f4(gZ(p)), (tags.get(p.id) || [p.code]).join(" ").replace(/[,\r\n]/g, " ")].map(csvq).join(",")).join("\r\n") + "\r\n";
+  return { csv, warn };
+}
+function expStake() {
+  const head = ["Point", "Target", "Design_N", "Design_E", "Design_Z", "Staked_N", "Staked_E", "Staked_Z", "dN", "dE", "dH", "dZ", "Station", "Offset", "H_Accuracy", "Fixes", "Time"];
+  const rows = P.points.filter((p) => p.stake).map((p) => {
+    const s = p.stake, dN = p.un - s.n, dE = p.ue - s.e, dZ = isNum(s.z) && isNum(p.uz) ? p.uz - s.z : null;
+    return [p.name, s.of, f4(s.n + P.cal.dn), f4(s.e + P.cal.de), isNum(s.z) ? f4(s.z + P.cal.dz) : "", f4(gN(p)), f4(gE(p)), f4(gZ(p)), dN.toFixed(4), dE.toFixed(4), Math.hypot(dN, dE).toFixed(4),
+      dZ == null ? "" : dZ.toFixed(4), isNum(s.sta) ? s.sta.toFixed(3) : "", isNum(s.off) ? s.off.toFixed(3) : "", isNum(p.hAcc) ? p.hAcc.toFixed(2) : "", p.nfix || "", new Date(p.t).toISOString()].map(csvq).join(",");
+  });
+  return [head.join(","), ...rows].join("\r\n") + "\r\n";
+}
+function expLog() {
+  const c = P.cal;
+  const head = ["Field Survey GPS · field book", `Project: ${P.name}`, `Exported: ${new Date().toLocaleString()}`,
+    `Grid: ${P.zone ? `UTM ${P.zone}${P.south ? "S" : "N"} (WGS84)` : "UTM"} · current shift ΔN ${sg(c.dn, 4)} ΔE ${sg(c.de, 4)} ΔZ ${sg(c.dz, 4)}`,
+    "Grid coordinates are as they were when each entry was made. lat/lon/alt are the raw GPS values; HI = phone height.", ""];
+  return [...head, ...P.log.map((e) => logText(e).replace(/\n/g, "\r\n")), ""].join("\r\n");
 }
 function expPNG() {
   draw(true);
@@ -1798,9 +2410,16 @@ function download(blob, name) {
 }
 function doExport(kind) {
   const base = `${safeName(P.name)}-${dateStamp()}`;
-  if (!P.points.length && !["json", "png", "dxf"].includes(kind)) { toast("No points to export yet"); return; }
+  if (!P.points.length && !["json", "png", "dxf", "log"].includes(kind)) { toast("No points to export yet"); return; }
   try {
     if (kind === "pnezd") shareFile(`${base}-PNEZD.csv`, expPNEZD(), "text/csv");
+    else if (kind === "f2f") {
+      if (!P.lines.length) toast("No lines yet: every point gets just its code", 4000);
+      const r = expF2F(); shareFile(`${base}-F2F.csv`, r.csv, "text/csv");
+      if (r.warn.length) toast(r.warn[0] + (r.warn.length > 1 ? ` (+${r.warn.length - 1} more)` : ""), 8000);
+    }
+    else if (kind === "stake") { if (!P.points.some((p) => p.stake)) { toast("No staked points yet. Tap a point, Stake, then Store staked.", 4500); return; } shareFile(`${base}-stakeout.csv`, expStake(), "text/csv"); }
+    else if (kind === "log") { if (!P.log.length) { toast("The field book is empty"); return; } shareFile(`${base}-fieldbook.txt`, expLog(), "text/plain"); }
     else if (kind === "csv") shareFile(`${base}.csv`, expCSV(), "text/csv");
     else if (kind === "dxf") shareFile(`${base}.dxf`, expDXF(), "application/dxf");
     else if (kind === "kml") { if (!P.zone) { toast("KML needs at least one GPS point"); return; } shareFile(`${base}.kml`, expKML(), "application/vnd.google-earth.kml+xml"); }
@@ -1836,9 +2455,10 @@ function importCSV(text) {
     if (P.zone) { const ll = fromUTM(pt.ue, pt.un, P.zone, P.south); pt.lat = ll.lat; pt.lon = ll.lon; }
     pt.id = ++P.seq; P.points.push(compact(pt)); n++;
   }
+  if (n) logEv("import", { n });
   rev++; saveNow(); renderChips(); renderCounts(); renderProject();
   if (n) fitAll();
-  toast(n ? `Imported ${n} points${skipped ? ` (${skipped} lines skipped)` : ""}. Shown as triangles; tap one and Go to to find it.` : "No points found. Expected: Point, Northing, Easting, Elevation, Description", 5000);
+  toast(n ? `Imported ${n} points${skipped ? ` (${skipped} lines skipped)` : ""}. Shown as triangles; tap one and Stake to find it.` : "No points found. Expected: Point, Northing, Easting, Elevation, Description", 5000);
 }
 function importBackup(text) {
   let p;
@@ -1848,7 +2468,7 @@ function importBackup(text) {
   if (index.some((x) => x.id === p.id)) {
     if (!confirm(`"${p.name}" is already on this phone. OK = replace it with the backup, Cancel = keep both.`)) { p.id = newId(); p.name += " (restored)"; }
   }
-  saveNow(); P = p; saveNow(); afterProjectChange(); toast(`Restored ${P.name}: ${P.points.length} points`);
+  saveNow(); P = p; logEv("proj", { a: "restored from backup", name: P.name }); saveNow(); afterProjectChange(); toast(`Restored ${P.name}: ${P.points.length} points`);
 }
 function readFile(input, fn) {
   const f = input.files && input.files[0]; if (!f) return;
@@ -1864,12 +2484,15 @@ function bindSettings(root) {
       let v = ty === "bool" ? el.checked : ty === "num" ? num(el.value) : el.value;
       if (ty === "num" && !isNum(v)) { el.value = String(S[k]); toast("Enter a number"); return; }
       if (k === "hi" && (v < 0 || v > 5)) { el.value = String(S[k]); toast("Phone height should be between 0 and 5 m"); return; }
+      if (k === "staStep" && !(v > 0)) { el.value = String(S[k]); toast("Station step must be more than 0"); return; }
+      if (k === "decl" && Math.abs(v) > 60) { el.value = String(S[k]); toast("Declination should be between −60° and +60°"); return; }
       S[k] = v; saveSettings();
       $$(`[data-set="${k}"]`).forEach((o) => { if (o !== el) { if (ty === "bool") o.checked = !!v; else o.value = String(v); } });
       if (k === "map") updateAttrib();
       if (k === "awake") { if (v) wakeOn(); else wakeOff(); }
       if (k === "contours" && v && !P.points.some((p) => isNum(p.uz))) toast("Contours need points with elevations");
       if (k === "autoDist") renderLineBox();
+      if (k === "f2f") $("#f2fCustom").hidden = v !== "custom";
       updateReadout(); renderCard(); requestDraw();
     });
   });
@@ -1878,7 +2501,9 @@ function updateAttrib() { const m = MAPS[S.map], el = $("#attrib"); el.hidden = 
 
 /* ================= wiring ================= */
 $("#gpsBtn").addEventListener("click", () => (G.watch == null ? gpsStart() : gpsStop()));
-$("#recBtn").addEventListener("click", startRecord);
+$("#recBtn").addEventListener("click", () => startRecord());
+$("#offBtn").addEventListener("click", openOffDlg);
+$("#ptTabs").addEventListener("click", (e) => { const b = e.target.closest("[data-pt]"); if (b) setPtTab(b.dataset.pt); });
 $("#avgCancel").addEventListener("click", () => { cancelAvg(); toast("Point not saved"); });
 $("#readout").addEventListener("click", () => { S.readout = S.readout === "geo" ? "grid" : "geo"; saveSettings(); updateReadout(); });
 $("#projBtn").addEventListener("click", openProjDlg);
@@ -1897,6 +2522,7 @@ $("#lineBox").addEventListener("click", (e) => {
   const b = e.target.closest("[data-act]"); if (!b) return;
   if (b.dataset.act === "endline") endLine(P.code, false);
   if (b.dataset.act === "closeline") endLine(P.code, true);
+  if (b.dataset.act === "clearoff") { pendingOff = null; renderLineBox(); toast("Offset cleared"); }
 });
 $("#codeChips").addEventListener("click", (e) => {
   const b = e.target.closest("[data-code]"); if (!b) return;
@@ -1905,7 +2531,7 @@ $("#codeChips").addEventListener("click", (e) => {
     const s = prompt("New code (letters/numbers, e.g. KERB, SW, CULV)");
     if (!s || !s.trim()) return;
     code = s.trim().toUpperCase().replace(/\s+/g, "_").slice(0, 12);
-    if (!codeInfo(code)) { S.codes.push({ code, desc: "", color: codeColor(code) }); saveSettings(); }
+    if (!codeInfo(code)) { S.codes.push({ code, desc: "", color: codeColor(code), attrs: [] }); saveSettings(); }
   }
   P.code = code; saveSoon(); renderChips(); renderLineBox(); requestDraw();
   const on = $(`#codeChips [data-code="${CSS.escape(code)}"]`); if (on) on.scrollIntoView({ inline: "nearest", block: "nearest" });
@@ -1936,6 +2562,7 @@ $("#cDone").addEventListener("click", () => {
   const pts = conn.map(pById).filter(Boolean);
   if (pts.length < 2) return;
   P.lines.push({ id: ++P.seq, code: pts[0].code, pts: pts.map((p) => p.id), closed: connClosed && pts.length >= 3 });
+  logEv("line", { c: pts[0].code, a: connClosed && pts.length >= 3 ? "drawn as a closed shape" : "drawn", n: pts.length });
   touch(false); toast(`${pts[0].code} line added (${pts.length} points)`); setTool("pan");
 });
 $$(".tabbar button").forEach((b) => b.addEventListener("click", () => setView(b.dataset.view)));
@@ -1961,7 +2588,9 @@ $("#pjZone").addEventListener("click", () => {
   if (P.points.length && !confirm("Recompute all GPS points in the new zone? The site shift is removed.")) return;
   P.zone = z; P.south = south;
   for (const p of P.points) if (isNum(p.lat) && isNum(p.lon)) { const u = toUTM(p.lat, p.lon, z, south); p.ue = u.e; p.un = u.n; }
+  for (const p of P.points) if (p.occ && isNum(p.occ.lat) && isNum(p.occ.lon)) { const u = toUTM(p.occ.lat, p.occ.lon, z, south); p.occ.ue = u.e; p.occ.un = u.n; }
   P.cal = { de: 0, dn: 0, dz: 0 }; G.trail = [];
+  logEv("zone", { z: `${z}${south ? "S" : "N"}` });
   if (G.fix) { const u = toUTM(G.fix.lat, G.fix.lon, z, south); G.fix.e = u.e; G.fix.n = u.n; }
   rev++; saveNow(); fitAll(); renderProject(); updateReadout(); toast(`Zone ${z}${south ? "S" : "N"}`);
 });
@@ -1972,6 +2601,7 @@ $("#impJsonBtn").addEventListener("click", () => $("#fileJson").click());
 $("#fileCsv").addEventListener("change", (e) => readFile(e.target, importCSV));
 $("#fileJson").addEventListener("change", (e) => readFile(e.target, importBackup));
 $("#codeList").addEventListener("click", (e) => {
+  const ed = e.target.closest("[data-edit]"); if (ed) { openCodeDlg(Number(ed.dataset.edit)); return; }
   const b = e.target.closest("[data-del]"); if (!b) return;
   const c = S.codes[Number(b.dataset.del)];
   if (S.codes.length <= 1) { toast("Keep at least one code"); return; }
@@ -1983,7 +2613,7 @@ $("#addCodeBtn").addEventListener("click", () => {
   const code = $("#newCode").value.trim().toUpperCase().replace(/\s+/g, "_").slice(0, 12);
   if (!code) { toast("Type a code"); return; }
   if (codeInfo(code)) { toast(`${code} already exists`); return; }
-  S.codes.push({ code, desc: $("#newCodeDesc").value.trim(), color: codeColor(code) }); saveSettings();
+  S.codes.push({ code, desc: $("#newCodeDesc").value.trim(), color: codeColor(code), attrs: [] }); saveSettings();
   $("#newCode").value = ""; $("#newCodeDesc").value = ""; renderProject(); renderChips();
 });
 document.addEventListener("visibilitychange", () => {
